@@ -17,15 +17,17 @@
 //   perf_log          = false  # self-timing: one summary line per 2048 calls
 //
 //   [render]
+//   backend = "directwrite"    # glyph rasteriser: "gdi" (the v3.1.0 path) or
+//                              # "directwrite"; overridable per size via
+//                              # [fonts.<size>].backend
 //   supersample = 2            # default Nx supersampling; a [fonts.<size>]
 //                              # entry's supersample key overrides it per size
 //   ascii_original = true      # draw printable ASCII (0x20-0x7E: space,
 //                              # 0-9, letters, / , . % etc.) with the original
-//                              # .fon bitmap instead of the substitute GDI face
-//   boldness = 0.0             # thicken glyph strokes: 0 = off, up to 2 =
-//   dilate
-//                              # the coverage by up to 2 px (a per-size
-//                              override # via [fonts.<size>].boldness)
+//                              # .fon bitmap instead of the substitute face
+//   boldness = 0.0             # thicken glyph strokes: 0 = off, up to 2 px of
+//                              # coverage dilation (per-size override via
+//                              # [fonts.<size>].boldness)
 //
 //   [fonts]                    # defaults for every game font size
 //   fallback_face = "LiSu"
@@ -38,12 +40,15 @@
 //   supersample = 1            # working and show up in H4CN.log for
 //   ascii_original = false     # later tuning. Each key overrides the global.
 //   boldness = 0.5
+//   backend = "gdi"            # this size's rasteriser
 #ifndef H4CN_CONFIG_H_
 #define H4CN_CONFIG_H_
 
 #include <map>
 #include <string>
 #include <vector>
+
+#include "render_backend.h"
 
 namespace h4cn {
 
@@ -62,6 +67,9 @@ struct FontMapping {
       false;  // overrides [render].ascii_original for this size
   bool has_boldness = false;
   double boldness = 0.0;  // overrides [render].boldness for this size
+  bool has_backend = false;
+  RasterBackend backend =
+      RasterBackend::kGdi;  // overrides [render].backend for this size
 };
 
 struct Config {
@@ -95,6 +103,13 @@ struct Config {
   // per game font size. Only affects GDI glyphs, not the original-.fon ASCII.
   double render_boldness = 0.0;
 
+  // [render] glyph rasteriser. kGdi is the v3.1.0 TextOut-into-a-DIB path;
+  // kDirectWrite rasterises through the DirectWrite glyph-run analysis (grayscale
+  // coverage). A [fonts.<size>].backend overrides this per game font size. Until
+  // DirectWrite is validated in-game the default stays kGdi so behaviour is
+  // unchanged with no config file present.
+  RasterBackend render_backend = RasterBackend::kGdi;
+
   // [fonts] defaults
   std::string fallback_face = "LiSu";
   int default_bias = 4;
@@ -117,6 +132,10 @@ struct Config {
   // Stroke thickening for this size. Priority: [fonts.<size>].boldness >
   // [render].boldness.
   double Boldness(int game_size) const;
+
+  // Rasteriser for this size. Priority: [fonts.<size>].backend >
+  // [render].backend.
+  RasterBackend Backend(int game_size) const;
 };
 
 // Parse TOML text into a Config. Defaults are always applied; a key whose

@@ -50,11 +50,11 @@ class FontContext : public Advancer {
   // `face_utf8` is the configured font family name; converted to UTF-16 for the
   // rasteriser. `supersample` is the (already-resolved, per game size) Nx
   // factor this context rasterises at; 1 is the raw v3.1.0 path. `boldness` is
-  // the resolved stroke-thickening amount (0 = off). Builds the GDI rasteriser
-  // (render_backend.h). Check valid() before use: an engine or memory failure
-  // leaves the object unusable rather than throwing.
+  // the resolved stroke-thickening amount (0 = off). `backend` picks the
+  // rasterisation engine (render_backend.h). Check valid() before use: an engine
+  // or memory failure leaves the object unusable rather than throwing.
   FontContext(std::string face_utf8, int render_size, int supersample,
-              double boldness);
+              double boldness, RasterBackend backend);
   ~FontContext();
 
   FontContext(const FontContext&) = delete;

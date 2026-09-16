@@ -335,6 +335,47 @@ void TestBoldness() {
   CHECK(ok.empty());
 }
 
+void TestBackend() {
+  using h4cn::RasterBackend;
+  // GDI is the default until DirectWrite is validated in-game.
+  const h4cn::Config def = h4cn::ParseConfig("", nullptr);
+  CHECK(def.render_backend == RasterBackend::kGdi);
+  CHECK(def.Backend(16) == RasterBackend::kGdi);
+
+  // Both names parse, case-insensitively, plus the "dwrite" shorthand.
+  CHECK(h4cn::ParseConfig("[render]\nbackend = \"directwrite\"\n", nullptr)
+            .Backend(16) == RasterBackend::kDirectWrite);
+  CHECK(h4cn::ParseConfig("[render]\nbackend = \"DirectWrite\"\n", nullptr)
+            .Backend(16) == RasterBackend::kDirectWrite);
+  CHECK(h4cn::ParseConfig("[render]\nbackend = \"dwrite\"\n", nullptr)
+            .Backend(16) == RasterBackend::kDirectWrite);
+  CHECK(h4cn::ParseConfig("[render]\nbackend = \"gdi\"\n", nullptr)
+            .Backend(16) == RasterBackend::kGdi);
+
+  // Per-size override wins; other sizes keep the global.
+  const h4cn::Config mixed = h4cn::ParseConfig(
+      "[render]\nbackend = \"directwrite\"\n[fonts.8]\nbackend = \"gdi\"\n",
+      nullptr);
+  CHECK(mixed.Backend(8) == RasterBackend::kGdi);
+  CHECK(mixed.Backend(16) == RasterBackend::kDirectWrite);
+
+  // An unknown word or a non-string is rejected; the default is kept.
+  std::vector<std::string> bad;
+  const h4cn::Config r1 =
+      h4cn::ParseConfig("[render]\nbackend = \"opengl\"\n", &bad);
+  CHECK(CountProblems(bad, "\"gdi\" or \"directwrite\"") == 1);
+  CHECK(r1.Backend(16) == RasterBackend::kGdi);
+  std::vector<std::string> bad2;
+  h4cn::ParseConfig("[render]\nbackend = 2\n", &bad2);
+  CHECK(CountProblems(bad2, "'backend' must be \"gdi\" or \"directwrite\"") ==
+        1);
+
+  // The per-size key must not trip the unknown-key path.
+  std::vector<std::string> ok;
+  h4cn::ParseConfig("[fonts.20]\nbackend = \"gdi\"\n", &ok);
+  CHECK(ok.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -349,6 +390,7 @@ int main() {
     TestPerSizeSupersampleOverride();
     TestAsciiOriginal();
     TestBoldness();
+    TestBackend();
     TestUtf8FaceNameRoundTrips();
     TestOversizedAndNegativeBounds();
     TestUnparseableBiasKeepsMappingUsable();

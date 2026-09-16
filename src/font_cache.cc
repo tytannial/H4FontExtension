@@ -48,10 +48,12 @@ constexpr double kMaxBoldness = 2.0;
 // container whose constructor could throw must not run before DllMain, where
 // there is nothing to catch it, and this way ShutdownFontCache() can also
 // release it deterministically. Keyed by (face, cell height, supersample,
-// boldness): H4CN.toml can point two game sizes at the same GDI cell (or one
-// size at several faces), and the per-size raster knobs differ, so two sizes
-// sharing a (face, cell) must not collide onto one context.
-using ContextKey = std::tuple<std::string, int, int, double>;
+// boldness, backend): H4CN.toml can point two game sizes at the same GDI cell
+// (or one size at several faces), and the per-size raster knobs and chosen
+// engine differ, so two sizes sharing a (face, cell) but differing on any of
+// them must not collide onto one context.
+using ContextKey =
+    std::tuple<std::string, int, int, double, RasterBackend>;
 std::map<ContextKey, std::unique_ptr<FontContext>>* g_contexts = nullptr;
 
 // game size -> FontContext* memo (the hot path).
@@ -122,10 +124,17 @@ void DilateMax3x3(std::vector<uint8_t>& cov, int w, int h) {
   }
 }
 
+// Loggable name for the chosen rasteriser, so a player can read the engine each
+// size resolved to straight out of H4CN.log.
+const char* BackendName(RasterBackend backend) {
+  return backend == RasterBackend::kDirectWrite ? "directwrite" : "gdi";
+}
+
 }  // namespace
 
 FontContext::FontContext(std::string face_utf8, int render_size,
-                         int supersample, double boldness)
+                         int supersample, double boldness,
+                         RasterBackend backend)
     : face_utf8_(std::move(face_utf8)), render_size_(render_size) {
   if (render_size <= 0) return;
 
@@ -145,7 +154,7 @@ FontContext::FontContext(std::string face_utf8, int render_size,
   boldness_ = boldness;
 
   const std::wstring face_wide = Utf8ToWide(face_utf8_);
-  raster_ = CreateRasterizer(RasterBackend::kGdi, face_wide, render_size_, ss);
+  raster_ = CreateRasterizer(backend, face_wide, render_size_, ss);
   if (raster_ == nullptr || !raster_->ok()) {
     raster_.reset();
     return;
@@ -337,6 +346,7 @@ FontContext* GetFontContext(const game::Font& font) {
   int supersample = 1;
   config.Resolve(game_size, &face, &render_size, &supersample);
   const double boldness = config.Boldness(game_size);
+  const RasterBackend backend = config.Backend(game_size);
   if (face.empty() || render_size <= 0) {
     MemoPublish(game_size, nullptr);  // permanent config-resolution failure
     return nullptr;
@@ -345,25 +355,26 @@ FontContext* GetFontContext(const game::Font& font) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_contexts == nullptr) return nullptr;  // InitFontCache() never ran
 
-  const ContextKey key(face, render_size, supersample, boldness);
+  const ContextKey key(face, render_size, supersample, boldness, backend);
   auto it = g_contexts->find(key);
   if (it == g_contexts->end()) {
     // One line per created context: a player can read the observed
     // size-to-face table straight out of H4CN.log and copy the [fonts.NN]
     // keys (and per-size raster knobs) from it.
-    char message[224];
-    sprintf_s(message, "game size %d -> '%s' cell %d px ss%d bold%.2f",
-              game_size, face.c_str(), render_size, supersample, boldness);
+    char message[256];
+    sprintf_s(message, "game size %d -> '%s' cell %d px ss%d bold%.2f backend=%s",
+              game_size, face.c_str(), render_size, supersample, boldness,
+              BackendName(backend));
     DiagLog(message);
     std::unique_ptr<FontContext> created(
-        new FontContext(face, render_size, supersample, boldness));
+        new FontContext(face, render_size, supersample, boldness, backend));
     if (!created->valid()) {
       // Creation is attempted exactly once per (face, size, supersample,
-      // boldness) key (the failed context stays cached), so this is already a
-      // once-per-key report.
+      // boldness, backend) key (the failed context stays cached), so this is
+      // already a once-per-key report.
       char failed[192];
-      sprintf_s(failed, "GDI context for '%s' cell %d failed to create",
-                face.c_str(), render_size);
+      sprintf_s(failed, "rasteriser '%s' for '%s' cell %d failed to create",
+                BackendName(backend), face.c_str(), render_size);
       DiagLog(failed);
     }
     it = g_contexts->emplace(key, std::move(created)).first;

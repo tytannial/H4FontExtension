@@ -2,6 +2,7 @@
 
 #include <Windows.h>
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -133,6 +134,40 @@ void GetString(const toml::table& tbl, std::string_view key,
   }
 }
 
+// The rasteriser selector. Case-insensitive, accepts "gdi" and "directwrite"
+// (plus the "dwrite" shorthand). Returns whether a usable value was applied
+// (false: absent, wrong type or an unknown word - so a typo never silently
+// switches the engine); callers that must tell "absent" from "rejected" check
+// the key themselves.
+bool GetBackend(const toml::table& tbl, std::string_view key,
+                RasterBackend* target, const std::string& path,
+                std::vector<std::string>* problems) {
+  const toml::node* node = tbl.get(key);
+  if (node == nullptr) return false;
+  const toml::value<std::string>* v = node->as_string();
+  if (v == nullptr) {
+    Add(problems, path + ": '" + std::string(key) +
+                      "' must be \"gdi\" or \"directwrite\", "
+                      "ignored");
+    return false;
+  }
+  std::string name = v->get();
+  for (char& c : name) {
+    c = static_cast<char>(::tolower(static_cast<unsigned char>(c)));
+  }
+  if (name == "gdi") {
+    *target = RasterBackend::kGdi;
+    return true;
+  }
+  if (name == "directwrite" || name == "dwrite") {
+    *target = RasterBackend::kDirectWrite;
+    return true;
+  }
+  Add(problems, path + ": '" + std::string(key) + "' must be \"gdi\" or "
+                    "\"directwrite\", ignored");
+  return false;
+}
+
 void WarnUnknown(const toml::table& tbl, const std::string& path,
                  std::initializer_list<std::string_view> known,
                  std::vector<std::string>* problems) {
@@ -197,6 +232,14 @@ double Config::Boldness(int game_size) const {
   return render_boldness;
 }
 
+RasterBackend Config::Backend(int game_size) const {
+  const auto it = per_size.find(game_size);
+  if (it != per_size.end() && it->second.has_backend) {
+    return it->second.backend;
+  }
+  return render_backend;
+}
+
 Config ParseConfig(const std::string& toml_text,
                    std::vector<std::string>* problems) {
   Config cfg;
@@ -239,8 +282,10 @@ Config ParseConfig(const std::string& toml_text,
             problems);
     GetDouble(*render, "boldness", &cfg.render_boldness, "[render]", problems,
               kMinBoldness, kMaxBoldness);
+    GetBackend(*render, "backend", &cfg.render_backend, "[render]", problems);
     WarnUnknown(*render, "[render]",
-                {"supersample", "ascii_original", "boldness"}, problems);
+                {"supersample", "ascii_original", "boldness", "backend"},
+                problems);
   } else if (root.get("render") != nullptr) {
     Add(problems, "config: [render] must be a table");
   }
@@ -309,10 +354,12 @@ Config ParseConfig(const std::string& toml_text,
           *m, "ascii_original", &mapping.ascii_original, path, problems);
       mapping.has_boldness = GetDouble(*m, "boldness", &mapping.boldness, path,
                                        problems, kMinBoldness, kMaxBoldness);
-      WarnUnknown(
-          *m, path,
-          {"face", "size", "bias", "supersample", "ascii_original", "boldness"},
-          problems);
+      mapping.has_backend =
+          GetBackend(*m, "backend", &mapping.backend, path, problems);
+      WarnUnknown(*m, path,
+                  {"face", "size", "bias", "supersample", "ascii_original",
+                   "boldness", "backend"},
+                  problems);
       cfg.per_size[size] = mapping;
     }
   } else if (root.get("fonts") != nullptr) {
