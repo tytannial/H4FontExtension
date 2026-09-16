@@ -23,6 +23,9 @@ add_library(H4CN SHARED
     inline_hook.cc
     inline_hook.h
     main.cc
+    raster_gdi.cc
+    raster_util.h
+    render_backend.h
     wrap.cc
     wrap.h
 )
