@@ -337,10 +337,10 @@ void TestBoldness() {
 
 void TestBackend() {
   using h4cn::RasterBackend;
-  // GDI is the default until DirectWrite is validated in-game.
+  // DirectWrite is the default; GDI stays one config line away.
   const h4cn::Config def = h4cn::ParseConfig("", nullptr);
-  CHECK(def.render_backend == RasterBackend::kGdi);
-  CHECK(def.Backend(16) == RasterBackend::kGdi);
+  CHECK(def.render_backend == RasterBackend::kDirectWrite);
+  CHECK(def.Backend(16) == RasterBackend::kDirectWrite);
 
   // Both names parse, case-insensitively, plus the "dwrite" shorthand.
   CHECK(h4cn::ParseConfig("[render]\nbackend = \"directwrite\"\n", nullptr)
@@ -364,7 +364,7 @@ void TestBackend() {
   const h4cn::Config r1 =
       h4cn::ParseConfig("[render]\nbackend = \"opengl\"\n", &bad);
   CHECK(CountProblems(bad, "\"gdi\" or \"directwrite\"") == 1);
-  CHECK(r1.Backend(16) == RasterBackend::kGdi);
+  CHECK(r1.Backend(16) == RasterBackend::kDirectWrite);
   std::vector<std::string> bad2;
   h4cn::ParseConfig("[render]\nbackend = 2\n", &bad2);
   CHECK(CountProblems(bad2, "'backend' must be \"gdi\" or \"directwrite\"") ==

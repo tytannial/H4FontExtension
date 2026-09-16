@@ -14,8 +14,9 @@ constants, `PascalCase` functions, `snake_case` variables).
 | `game_addrs.h` | every absolute address + each hook's expected prologue and length |
 | `inline_hook.*` | prologue check, patch, trampoline, restore on detach (all 7 pass `orig=nullptr`) |
 | `diagnostics.*` | `OutputDebugStringA` + `plugins\H4CN.log`; startup summary logged every run; opt-in `[general].perf_log` self-timing slots (one summary line per 2048 calls per hook) |
-| `config.*` | H4CN.toml (`toml++`): channel switches + `[render]` (supersample, ascii_original, boldness; all per-size overridable) + per-`t_font::size` face/cell overrides |
-| `font_cache.*` | `FontContext` per (face, size, supersample, boldness), advance + pixel caches, game-size→context memo (lock-free fast path), per-context recursive lock |
+| `config.*` | H4CN.toml (`toml++`): channel switches + `[render]` (backend, supersample, ascii_original, boldness; all per-size overridable) + per-`t_font::size` face/cell overrides |
+| `render_backend.h` / `raster_gdi.cc` / `raster_dwrite.cc` | the `Rasterizer` seam: `FontContext` owns caches + the engine-independent post-processing (box downsample → boldness → 4-bit quantise → baked shadow → ink box); a backend turns a code into metrics + a supersampled 0..255 coverage grid. GDI = v3.1.0 TextOut/DIB; DirectWrite = `IDWriteBitmapRenderTarget1` grayscale glyph runs (premultiplied alpha channel is the coverage). Chosen per game size via `[render].backend`. |
+| `font_cache.*` | `FontContext` per (face, size, supersample, boldness, backend), advance + pixel caches, game-size→context memo (lock-free fast path), per-context recursive lock |
 | `blit.*` | `GlyphRouter` (original-bitmap vs GDI per char, the shared `Advancer`) + 4-bit alpha → RGB565 blend + `DrawLine` |
 | `wrap.*` | line breaking (`WrapText`) via the `Advancer` interface, no game memory — unit-tested |
 | `hooks.*` / `main.cc` | the 7 hooks; one-shot `Initialize()` from `DllMain` + the `zk` export, restore on detach, and the four `Heroes4GL` mod-export stubs |
@@ -96,8 +97,10 @@ channel switches; a broken file must only log and fall back to defaults.
   `DrawLine` draws with, and the kept-glyph advance (`margin_left+width+margin_right`, no first/last
   trim) is identical in both, so wrapping can never drift from layout (see the divide-by-zero rule
   above). Routing is per game size only (`Config::AsciiOriginal`); it never enters the
-  `(face, size, supersample)` context key, and does not affect GBK or supersample of GDI glyphs.
-- One `FontContext` **per (face, rendered size, supersample, boldness)**. The game mixes a dozen-plus sizes
+  `(face, size, supersample, boldness, backend)` context key, and does not affect GBK or supersample of
+  GDI glyphs.
+- One `FontContext` **per (face, rendered size, supersample, boldness, backend)**. The game mixes a
+  dozen-plus sizes
   (`t_font::size` observed: 8/10/12/13/15/18/20/21/23/25/26/28 so far, see docs/PROGRESS.md §4.2).
   A single
   global font + cache keyed by code only is the old design: it destroyed and rebuilt the font and
@@ -138,7 +141,8 @@ channel switches; a broken file must only log and fall back to defaults.
 - H4CN.toml is read **lazily on the first hooked call** (`EnsureConfigLoaded` in `config.cc`),
   never in `DllMain`, and a parse/type error degrades to defaults + one log line — never a crash. Only
   `config.cc` includes the single-header `deps/toml.hpp` (one TU).
-- Links `gdi32`, `kernel32`, `user32` only (`user32` for `GetDC`/`ReleaseDC`). Installation happens in
+- Links `gdi32`, `kernel32`, `user32` and `dwrite` (`user32` for `GetDC`/`ReleaseDC`, `dwrite` for the
+  DirectWrite rasteriser selected by `[render].backend`). Installation happens in
   an `InitOnceExecuteOnce`-guarded `Initialize()` run exactly once from `DllMain(DLL_PROCESS_ATTACH)`
   or from the `zk` export — a no-arg, no-return `extern "C"` dllexport for other injection tools
   (`GetProcAddress("zk")` after a manual map; once DllMain already ran it is a no-op, and `zk`
