@@ -51,8 +51,8 @@ class FontContext : public Advancer {
   // rasteriser. `supersample` is the (already-resolved, per game size) Nx
   // factor this context rasterises at; 1 is the raw v3.1.0 path. `boldness` is
   // the resolved stroke-thickening amount (0 = off). `backend` picks the
-  // rasterisation engine (render_backend.h). Check valid() before use: an engine
-  // or memory failure leaves the object unusable rather than throwing.
+  // rasterisation engine (render_backend.h). Check valid() before use: an
+  // engine or memory failure leaves the object unusable rather than throwing.
   FontContext(std::string face_utf8, int render_size, int supersample,
               double boldness, RasterBackend backend);
   ~FontContext();
@@ -94,8 +94,8 @@ class FontContext : public Advancer {
   // context for the whole wrap/draw pass, so a 200-character measurement pays
   // one lock instead of 200. Recursive because Advance/GetGlyph keep their
   // own guards for callers that do not batch - a hook holding this lock
-   // re-enters them on the same thread. It serialises the glyph caches and the
-   // rasteriser of *this* context; contexts for other sizes are unaffected.
+  // re-enters them on the same thread. It serialises the glyph caches and the
+  // rasteriser of *this* context; contexts for other sizes are unaffected.
   // The lowercase names are the std Mutex requirement, not a style slip.
   void lock() { mutex_.lock(); }
   void unlock() { mutex_.unlock(); }
@@ -120,8 +120,8 @@ class FontContext : public Advancer {
 
   // Rasterisation supersample factor (>= 1). 1 means glyphs are drawn straight
   // at render_size_; N means drawn at N * render_size_ and box-filtered back,
-  // which gives small CJK strokes sub-pixel positioning an engine cannot express
-  // on its own 1x grid. Fixed for the life of the context.
+  // which gives small CJK strokes sub-pixel positioning an engine cannot
+  // express on its own 1x grid. Fixed for the life of the context.
   int supersample_ = 1;
 
   // Stroke thickening (coverage dilation) in pixels, 0 = off. Applied to the

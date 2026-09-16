@@ -37,11 +37,12 @@ inline int CodeToWide(uint32_t code, wchar_t* out, int out_len) {
 // locale it converts nothing and sprintf_s leaves the buffer empty.
 inline std::string WideToUtf8(const wchar_t* wide) {
   std::string out;
-  const int len = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr,
-                                      nullptr);
+  const int len =
+      WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
   if (len > 1) {
     out.resize(static_cast<size_t>(len) - 1);
-    WideCharToMultiByte(CP_UTF8, 0, wide, -1, out.data(), len, nullptr, nullptr);
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, out.data(), len, nullptr,
+                        nullptr);
   }
   return out;
 }

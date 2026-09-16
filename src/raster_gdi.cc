@@ -1,6 +1,7 @@
 // GDI glyph rasteriser: the v3.1.0 path (TextOut into a 32bpp DIB section, read
-// back as per-sub-pixel coverage), kept bit-for-bit. It is also the fallback the
-// DirectWrite backend's failures degrade to, so it must stay self-contained.
+// back as per-sub-pixel coverage), kept bit-for-bit. It is also the fallback
+// the DirectWrite backend's failures degrade to, so it must stay
+// self-contained.
 #include <Windows.h>
 
 #include <algorithm>
@@ -26,8 +27,8 @@ constexpr int kSupersampleCeil = 4;
 // look then depend on whatever got substituted. GDI reports the *installed*
 // face's name, and Windows localises it: on a zh-CN system LiSu comes back as
 // 隶书, SimSun as 宋体 - the same face, no substitution at all. Without these
-// aliases H4CN.toml faces whose ASCII name differs from the registered localised
-// name would log a spurious warning.
+// aliases H4CN.toml faces whose ASCII name differs from the registered
+// localised name would log a spurious warning.
 bool IsSameFace(const wchar_t* actual, const wchar_t* requested) {
   if (lstrcmpiW(actual, requested) == 0) return true;
   struct FaceAlias {
@@ -91,9 +92,9 @@ class GdiRasterizer : public Rasterizer {
   int supersample_ = 1;
 
   // GDI handles.
-  HFONT font_ = nullptr;  // 1x font, stays selected for Measure()
-  HDC dc_ = nullptr;      // font_ and dib_ selected into it
-  HBITMAP dib_ = nullptr;  // 32bpp top-down DIB section
+  HFONT font_ = nullptr;     // 1x font, stays selected for Measure()
+  HDC dc_ = nullptr;         // font_ and dib_ selected into it
+  HBITMAP dib_ = nullptr;    // 32bpp top-down DIB section
   HFONT font_ss_ = nullptr;  // 1x font at supersample_ x, null when ss == 1
   uint8_t* bits_ = nullptr;  // dib_ pixels, BGRA, dib_stride_ bytes per row
   int dib_w_ = 0;
@@ -164,11 +165,10 @@ GdiRasterizer::GdiRasterizer(const std::wstring& family, int render_size,
   // The supersample font is selected only inside RenderCoverage(); if it fails
   // we simply fall back to the 1x path (font_ss_ stays null, it checks).
   if (supersample_ > 1) {
-    font_ss_ =
-        CreateFontW(render_size * supersample_, 0, 0, 0, FW_NORMAL, FALSE,
-                    FALSE, FALSE, charset, OUT_DEFAULT_PRECIS,
-                    CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-                    DEFAULT_PITCH | FF_DONTCARE, family_.c_str());
+    font_ss_ = CreateFontW(render_size * supersample_, 0, 0, 0, FW_NORMAL,
+                           FALSE, FALSE, FALSE, charset, OUT_DEFAULT_PRECIS,
+                           CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+                           DEFAULT_PITCH | FF_DONTCARE, family_.c_str());
     if (font_ss_ == nullptr) supersample_ = 1;
   }
 }
@@ -221,8 +221,8 @@ bool GdiRasterizer::RenderCoverage(uint32_t code, CoverageResult* out) {
   }
   const int extent_w =
       extent.cx > 0 ? static_cast<int>(extent.cx) : Measure(code) * ss;
-  const int extent_h = extent.cy > 0 ? static_cast<int>(extent.cy)
-                                     : line_height_ * ss;
+  const int extent_h =
+      extent.cy > 0 ? static_cast<int>(extent.cy) : line_height_ * ss;
   const int w2 = std::clamp(extent_w, 1, dib_w_);
   const int h2 = std::clamp(extent_h, 1, dib_h_);
 

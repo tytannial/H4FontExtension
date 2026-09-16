@@ -349,8 +349,9 @@ void TestBackend() {
             .Backend(16) == RasterBackend::kDirectWrite);
   CHECK(h4cn::ParseConfig("[render]\nbackend = \"dwrite\"\n", nullptr)
             .Backend(16) == RasterBackend::kDirectWrite);
-  CHECK(h4cn::ParseConfig("[render]\nbackend = \"gdi\"\n", nullptr)
-            .Backend(16) == RasterBackend::kGdi);
+  CHECK(
+      h4cn::ParseConfig("[render]\nbackend = \"gdi\"\n", nullptr).Backend(16) ==
+      RasterBackend::kGdi);
 
   // Per-size override wins; other sizes keep the global.
   const h4cn::Config mixed = h4cn::ParseConfig(

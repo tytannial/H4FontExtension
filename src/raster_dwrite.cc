@@ -2,17 +2,18 @@
 //
 // Metrics come from the font face design metrics scaled to the requested cell
 // (a deterministic, hinting-free advance - the wrapping code only needs the
-// advance to agree with how the glyph is laid out, not to match GDI bit-for-bit;
-// see AGENTS.md "line breaking lives in one place"). Pixels come from a
-// DirectWrite bitmap render target pinned to GRAYSCALE antialiasing: unlike
-// ClearType it computes one coverage value per pixel and writes premultiplied
-// alpha onto a transparent DIB, so the alpha channel *is* the 0..255 coverage
-// the shared FontContext pass expects. ClearType is unusable here precisely
-// because it has no single per-pixel alpha (dwrite_1.h documents this).
+// advance to agree with how the glyph is laid out, not to match GDI
+// bit-for-bit; see AGENTS.md "line breaking lives in one place"). Pixels come
+// from a DirectWrite bitmap render target pinned to GRAYSCALE antialiasing:
+// unlike ClearType it computes one coverage value per pixel and writes
+// premultiplied alpha onto a transparent DIB, so the alpha channel *is* the
+// 0..255 coverage the shared FontContext pass expects. ClearType is unusable
+// here precisely because it has no single per-pixel alpha (dwrite_1.h documents
+// this).
 //
 // Requires the Windows 7 SP1 DWrite revision (IDWriteBitmapRenderTarget1 lives
-// in dwrite_1.h); on anything older the rasteriser reports ok() == false and the
-// player selects backend = "gdi".
+// in dwrite_1.h); on anything older the rasteriser reports ok() == false and
+// the player selects backend = "gdi".
 #include <Windows.h>
 
 #include <dwrite.h>
@@ -40,9 +41,9 @@ namespace {
 // window (1..4). The render target multiplies the cell by it.
 constexpr int kSupersampleCeil = 4;
 
-// 96 DPI: an IDWriteGdiInterop bitmap render target created from a NULL HDC uses
-// pixelsPerDip == 1, so a DirectWrite DIP equals a physical pixel and the em size
-// we hand the font face is already in device pixels.
+// 96 DPI: an IDWriteGdiInterop bitmap render target created from a NULL HDC
+// uses pixelsPerDip == 1, so a DirectWrite DIP equals a physical pixel and the
+// em size we hand the font face is already in device pixels.
 constexpr float kPixelsPerDip = 1.0f;
 
 // The system UI localises family names (LiSu <-> 隶书, ...); DWrite
@@ -140,7 +141,7 @@ class DWriteRasterizer : public Rasterizer {
   ComPtr<IDWriteBitmapRenderTarget> target_;
   ComPtr<IDWriteBitmapRenderTarget1> target1_;  // grayscale AA control
   ComPtr<IDWriteRenderingParams> params_;       // DrawGlyphRun rendering knobs
-  uint8_t* bits_ = nullptr;                     // target_ pixels, BGRA (top-down)
+  uint8_t* bits_ = nullptr;  // target_ pixels, BGRA (top-down)
   int rt_w_ = 0;
   int rt_h_ = 0;
   int rt_pitch_ = 0;  // bytes per row
@@ -157,9 +158,9 @@ DWriteRasterizer::DWriteRasterizer(const std::wstring& family, int render_size,
   supersample_ = ss;
 
   IDWriteFactory* raw_factory = nullptr;
-  if (FAILED(DWriteCreateFactory(
-          DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-          reinterpret_cast<IUnknown**>(&raw_factory)))) {
+  if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+                                 __uuidof(IDWriteFactory),
+                                 reinterpret_cast<IUnknown**>(&raw_factory)))) {
     return;
   }
   factory_.Attach(raw_factory);
@@ -170,8 +171,8 @@ DWriteRasterizer::DWriteRasterizer(const std::wstring& family, int render_size,
   }
 
   // Line height matches the GDI tmHeight convention: the recommended baseline
-  // to baseline distance, rounded. PatchFontMetrics writes this back to the game
-  // font so layout agrees with what we draw.
+  // to baseline distance, rounded. PatchFontMetrics writes this back to the
+  // game font so layout agrees with what we draw.
   const float em = static_cast<float>(render_size);
   const float scale = em / static_cast<float>(metrics_.designUnitsPerEm);
   const int full = static_cast<int>(metrics_.ascent) +
@@ -237,8 +238,8 @@ int DWriteRasterizer::AdvancePx(uint32_t code, float em_size,
 
   const float scale = em_size / static_cast<float>(metrics_.designUnitsPerEm);
   *found = true;
-  return std::max(0, static_cast<int>(
-                         std::lround(static_cast<float>(gm.advanceWidth) * scale)));
+  return std::max(0, static_cast<int>(std::lround(
+                         static_cast<float>(gm.advanceWidth) * scale)));
 }
 
 int DWriteRasterizer::Measure(uint32_t code) {
@@ -272,10 +273,9 @@ bool DWriteRasterizer::RenderCoverage(uint32_t code, CoverageResult* out) {
   const int ascent =
       std::max(1, static_cast<int>(std::lround(metrics_.ascent * scale)));
   const int cell_h = std::max(
-      1, static_cast<int>(std::lround(
-             (static_cast<int>(metrics_.ascent) + metrics_.descent +
-              metrics_.lineGap) *
-             scale)));
+      1, static_cast<int>(std::lround((static_cast<int>(metrics_.ascent) +
+                                       metrics_.descent + metrics_.lineGap) *
+                                      scale)));
 
   const int w2 = std::clamp(std::max(advance_ss, 1), 1, rt_w_);
   const int h2 = std::clamp(cell_h, 1, rt_h_);
@@ -298,18 +298,18 @@ bool DWriteRasterizer::RenderCoverage(uint32_t code, CoverageResult* out) {
   run.bidiLevel = 0;
 
   RECT black_box = {};
-  // baselineOriginX = 0 puts the glyph origin at the cell's left edge; the black
-  // box may start at a negative left side bearing, so nudge right by it to keep
-  // the ink inside the box we read (mirrors the GDI DIB top-left alignment).
+  // baselineOriginX = 0 puts the glyph origin at the cell's left edge; the
+  // black box may start at a negative left side bearing, so nudge right by it
+  // to keep the ink inside the box we read (mirrors the GDI DIB top-left
+  // alignment).
   DWRITE_GLYPH_METRICS gm = {};
   float origin_x = 0.0f;
   if (SUCCEEDED(face_->GetDesignGlyphMetrics(&glyph_index, 1, &gm))) {
     origin_x = std::max(0.0f, -static_cast<float>(gm.leftSideBearing) * scale);
   }
-  HRESULT hr = target_->DrawGlyphRun(origin_x, static_cast<FLOAT>(ascent),
-                                     DWRITE_MEASURING_MODE_NATURAL, &run,
-                                     params_.Get(), RGB(255, 255, 255),
-                                     &black_box);
+  HRESULT hr = target_->DrawGlyphRun(
+      origin_x, static_cast<FLOAT>(ascent), DWRITE_MEASURING_MODE_NATURAL, &run,
+      params_.Get(), RGB(255, 255, 255), &black_box);
   if (FAILED(hr)) return false;
 
   out->cov.assign(static_cast<size_t>(w2) * h2, 0);

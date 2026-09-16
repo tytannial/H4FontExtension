@@ -2,15 +2,16 @@
 //
 // FontContext owns the glyph cache, the per-context lock and the rasteriser-
 // independent post-processing (box downsample -> boldness -> 4-bit quantise ->
-// baked shadow -> ink box). A Rasterizer is the one place that turns a character
-// code into metrics and a supersampled coverage grid; which engine does it
-// (GDI, DirectWrite) is chosen per game font size from H4CN.toml and is invisible
-// to the blitter, the wrapping code and the hooks.
+// baked shadow -> ink box). A Rasterizer is the one place that turns a
+// character code into metrics and a supersampled coverage grid; which engine
+// does it (GDI, DirectWrite) is chosen per game font size from H4CN.toml and is
+// invisible to the blitter, the wrapping code and the hooks.
 //
-// The split is deliberate: measurement must never rasterise (FontContext::Advance
-// only calls Measure, which touches no pixels), and the coverage -> nibble layout
-// must stay identical for every backend so a line can never break differently
-// from how it is drawn (the divide-by-zero rule, AGENTS.md).
+// The split is deliberate: measurement must never rasterise
+// (FontContext::Advance only calls Measure, which touches no pixels), and the
+// coverage -> nibble layout must stay identical for every backend so a line can
+// never break differently from how it is drawn (the divide-by-zero rule,
+// AGENTS.md).
 #ifndef H4CN_RENDER_BACKEND_H_
 #define H4CN_RENDER_BACKEND_H_
 
@@ -29,8 +30,8 @@ enum class RasterBackend { kGdi, kDirectWrite };
 
 // One glyph rasterised at the context's supersample factor: a w x h grid of
 // 0..255 coverage (0 = background, 255 = solid ink), row-major. Every backend
-// hands back exactly this, so FontContext's downsample/boldness/quantise pass is
-// shared and a backend never sees the nibble or shadow layout.
+// hands back exactly this, so FontContext's downsample/boldness/quantise pass
+// is shared and a backend never sees the nibble or shadow layout.
 struct CoverageResult {
   int w = 0;
   int h = 0;

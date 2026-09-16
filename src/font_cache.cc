@@ -52,8 +52,7 @@ constexpr double kMaxBoldness = 2.0;
 // (or one size at several faces), and the per-size raster knobs and chosen
 // engine differ, so two sizes sharing a (face, cell) but differing on any of
 // them must not collide onto one context.
-using ContextKey =
-    std::tuple<std::string, int, int, double, RasterBackend>;
+using ContextKey = std::tuple<std::string, int, int, double, RasterBackend>;
 std::map<ContextKey, std::unique_ptr<FontContext>>* g_contexts = nullptr;
 
 // game size -> FontContext* memo (the hot path).
@@ -139,10 +138,11 @@ FontContext::FontContext(std::string face_utf8, int render_size,
   if (render_size <= 0) return;
 
   // Supersample factor resolved for this context's game size (per-size override
-  // or the [render] default, both range-checked at parse time). Clamped here too
-  // because it drives the 1x box downsample below as well as the rasteriser. 1
-  // keeps the exact v3.1.0 rasterisation; N > 1 draws the glyph at N x and box-
-  // filters it back, so a thin stroke can sit between device pixels.
+  // or the [render] default, both range-checked at parse time). Clamped here
+  // too because it drives the 1x box downsample below as well as the
+  // rasteriser. 1 keeps the exact v3.1.0 rasterisation; N > 1 draws the glyph
+  // at N x and box- filters it back, so a thin stroke can sit between device
+  // pixels.
   int ss = supersample;
   if (ss < 1) ss = 1;
   if (ss > kSupersampleCeil) ss = kSupersampleCeil;
@@ -362,7 +362,8 @@ FontContext* GetFontContext(const game::Font& font) {
     // size-to-face table straight out of H4CN.log and copy the [fonts.NN]
     // keys (and per-size raster knobs) from it.
     char message[256];
-    sprintf_s(message, "game size %d -> '%s' cell %d px ss%d bold%.2f backend=%s",
+    sprintf_s(message,
+              "game size %d -> '%s' cell %d px ss%d bold%.2f backend=%s",
               game_size, face.c_str(), render_size, supersample, boldness,
               BackendName(backend));
     DiagLog(message);

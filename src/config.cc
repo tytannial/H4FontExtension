@@ -163,7 +163,8 @@ bool GetBackend(const toml::table& tbl, std::string_view key,
     *target = RasterBackend::kDirectWrite;
     return true;
   }
-  Add(problems, path + ": '" + std::string(key) + "' must be \"gdi\" or "
+  Add(problems, path + ": '" + std::string(key) +
+                    "' must be \"gdi\" or "
                     "\"directwrite\", ignored");
   return false;
 }
