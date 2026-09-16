@@ -22,6 +22,10 @@
 //   ascii_original = true      # draw printable ASCII (0x20-0x7E: space,
 //                              # 0-9, letters, / , . % etc.) with the original
 //                              # .fon bitmap instead of the substitute GDI face
+//   boldness = 0.0             # thicken glyph strokes: 0 = off, up to 2 =
+//   dilate
+//                              # the coverage by up to 2 px (a per-size
+//                              override # via [fonts.<size>].boldness)
 //
 //   [fonts]                    # defaults for every game font size
 //   fallback_face = "LiSu"
@@ -33,6 +37,7 @@
 //   bias = 6                   # 21 23 25 26 28; unseen sizes keep
 //   supersample = 1            # working and show up in H4CN.log for
 //   ascii_original = false     # later tuning. Each key overrides the global.
+//   boldness = 0.5
 #ifndef H4CN_CONFIG_H_
 #define H4CN_CONFIG_H_
 
@@ -55,6 +60,8 @@ struct FontMapping {
   bool has_ascii_original = false;
   bool ascii_original =
       false;  // overrides [render].ascii_original for this size
+  bool has_boldness = false;
+  double boldness = 0.0;  // overrides [render].boldness for this size
 };
 
 struct Config {
@@ -82,6 +89,12 @@ struct Config {
   // [fonts.<size>].ascii_original overrides this per game font size.
   bool render_ascii_original = true;
 
+  // [render] glyph stroke thickening. 0 is off; up to 2 dilates the 1x coverage
+  // grid by up to 2 px (3x3 max, blended by the amount) so strokes read bolder
+  // without greying the background. A [fonts.<size>].boldness overrides this
+  // per game font size. Only affects GDI glyphs, not the original-.fon ASCII.
+  double render_boldness = 0.0;
+
   // [fonts] defaults
   std::string fallback_face = "LiSu";
   int default_bias = 4;
@@ -100,6 +113,10 @@ struct Config {
   // Whether printable ASCII in this size's font should use the original .fon
   // bitmap. Priority: [fonts.<size>].ascii_original > [render].ascii_original.
   bool AsciiOriginal(int game_size) const;
+
+  // Stroke thickening for this size. Priority: [fonts.<size>].boldness >
+  // [render].boldness.
+  double Boldness(int game_size) const;
 };
 
 // Parse TOML text into a Config. Defaults are always applied; a key whose

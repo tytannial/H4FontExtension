@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -43,15 +44,18 @@ std::mutex g_mutex;
 // already restricts it to 1..4, but the DIB size below multiplies by it.
 constexpr int kSupersampleCeil = 4;
 
+// Defensive ceiling for the configured boldness (config.cc restricts 0..2).
+constexpr double kMaxBoldness = 2.0;
+
 // Allocated by InitFontCache() instead of at static-initialisation time: a
 // container whose constructor could throw must not run before DllMain, where
 // there is nothing to catch it, and this way ShutdownFontCache() can also
-// release it deterministically. Keyed by (face, cell height, supersample):
-// H4CN.toml can point two game sizes at the same GDI cell (or one size at
-// several faces), and now supersample is per size, so two sizes sharing a
-// (face, cell) but wanting different Nx must not collide onto one context.
-std::map<std::tuple<std::string, int, int>, std::unique_ptr<FontContext>>*
-    g_contexts = nullptr;
+// release it deterministically. Keyed by (face, cell height, supersample,
+// boldness): H4CN.toml can point two game sizes at the same GDI cell (or one
+// size at several faces), and the per-size raster knobs differ, so two sizes
+// sharing a (face, cell) must not collide onto one context.
+using ContextKey = std::tuple<std::string, int, int, double>;
+std::map<ContextKey, std::unique_ptr<FontContext>>* g_contexts = nullptr;
 
 // game size -> FontContext* memo (the hot path).
 //
@@ -176,10 +180,34 @@ void ReportFaceSubstitution(HDC dc, const wchar_t* requested) {
   DiagLog(message);
 }
 
+// 3x3 max-dilate a coverage grid (edge-clamped). Used by the boldness option:
+// spreading the peak coverage one pixel outward thickens a stroke without
+// greying the background the way adding a constant would.
+void DilateMax3x3(std::vector<uint8_t>& cov, int w, int h) {
+  if (w <= 0 || h <= 0) return;
+  const std::vector<uint8_t> src = cov;  // read from the pre-pass snapshot
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      int best = src[static_cast<size_t>(y) * w + x];
+      for (int dy = -1; dy <= 1; ++dy) {
+        const int yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (int dx = -1; dx <= 1; ++dx) {
+          const int xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const int v = src[static_cast<size_t>(yy) * w + xx];
+          if (v > best) best = v;
+        }
+      }
+      cov[static_cast<size_t>(y) * w + x] = static_cast<uint8_t>(best);
+    }
+  }
+}
+
 }  // namespace
 
 FontContext::FontContext(std::string face_utf8, int render_size,
-                         int supersample)
+                         int supersample, double boldness)
     : face_utf8_(std::move(face_utf8)), render_size_(render_size) {
   if (render_size <= 0) return;
 
@@ -192,6 +220,11 @@ FontContext::FontContext(std::string face_utf8, int render_size,
   if (ss < 1) ss = 1;
   if (ss > kSupersampleCeil) ss = kSupersampleCeil;
   supersample_ = ss;
+
+  // Stroke thickening. Defensive clamp; config.cc already restricts 0..2.
+  if (boldness < 0.0) boldness = 0.0;
+  if (boldness > kMaxBoldness) boldness = kMaxBoldness;
+  boldness_ = boldness;
 
   // The DIB holds the N x render, so it grows with the factor. The extra
   // (3 * ss rather than 3 * ss + margin) is left over from the 1 x sizing where
@@ -345,15 +378,14 @@ void FontContext::Rasterize(Glyph* glyph, uint32_t code) {
   }
   SelectObject(dc, font_);  // restore the 1 x grid for future Measure()
 
-  // Box-filter each ss x ss block back to the 1 x cell. Right/bottom edge
-  // blocks average only the sub-pixels that fit. ss == 1 is a no-op pass that
-  // reproduces the v3.1.0 value bit for bit.
+  // Box-filter each ss x ss block back to the 1 x cell into a 0..255 coverage
+  // grid. Right/bottom edge blocks average only the sub-pixels that fit. ss ==
+  // 1 is a no-op pass that reproduces the v3.1.0 value bit for bit.
   const int w = (w2 + ss - 1) / ss;
   const int h = (h2 + ss - 1) / ss;
-  std::vector<uint8_t>& pixels = glyph->pixels;
-  pixels.assign(static_cast<size_t>(w) * h, 0);
+  std::vector<uint8_t> cov1(static_cast<size_t>(w) * h);
   for (int oy = 0; oy < h; ++oy) {
-    uint8_t* dst = &pixels[static_cast<size_t>(oy) * w];
+    uint8_t* dst = &cov1[static_cast<size_t>(oy) * w];
     const int y_end = std::min((oy + 1) * ss, h2);
     for (int ox = 0; ox < w; ++ox) {
       const int x_end = std::min((ox + 1) * ss, w2);
@@ -366,10 +398,34 @@ void FontContext::Rasterize(Glyph* glyph, uint32_t code) {
           ++count;
         }
       }
-      const int cov = count > 0 ? (sum + count / 2) / count : 0;  // 0..255
-      const int alpha = (cov * 15 + 127) / 255;                   // 0..15
-      dst[ox] = static_cast<uint8_t>(alpha << 4);
+      dst[ox] = static_cast<uint8_t>(count > 0 ? (sum + count / 2) / count : 0);
     }
+  }
+
+  // Optional boldness: dilate the coverage by up to 2 px. Whole passes are a
+  // hard +1 px each; the fractional remainder blends toward one more dilation,
+  // so 0.5 is a soft half-pixel and 1.0 a clean +1 px. The background stays at
+  // 0 because dilation only spreads existing ink.
+  if (boldness_ > 0.0 && w > 0 && h > 0) {
+    const int full = static_cast<int>(boldness_);  // 0, 1 or 2
+    for (int pass = 0; pass < full; ++pass) DilateMax3x3(cov1, w, h);
+    const double frac = boldness_ - full;
+    if (frac > 0.0) {
+      std::vector<uint8_t> dilated = cov1;
+      DilateMax3x3(dilated, w, h);
+      for (size_t i = 0; i < cov1.size(); ++i) {
+        cov1[i] = static_cast<uint8_t>(std::lround(
+            cov1[i] + frac * (static_cast<double>(dilated[i]) - cov1[i])));
+      }
+    }
+  }
+
+  // Quantise the (optionally thickened) coverage into the foreground nibble.
+  std::vector<uint8_t>& pixels = glyph->pixels;
+  pixels.assign(static_cast<size_t>(w) * h, 0);
+  for (size_t i = 0; i < cov1.size(); ++i) {
+    const int alpha = (cov1[i] * 15 + 127) / 255;  // 0..15
+    pixels[i] = static_cast<uint8_t>(alpha << 4);
   }
 
   // Bake the drop shadow into the low nibble: the foreground shifted one pixel
@@ -475,6 +531,7 @@ FontContext* GetFontContext(const game::Font& font) {
   int render_size = 0;
   int supersample = 1;
   config.Resolve(game_size, &face, &render_size, &supersample);
+  const double boldness = config.Boldness(game_size);
   if (face.empty() || render_size <= 0) {
     MemoPublish(game_size, nullptr);  // permanent config-resolution failure
     return nullptr;
@@ -483,21 +540,21 @@ FontContext* GetFontContext(const game::Font& font) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_contexts == nullptr) return nullptr;  // InitFontCache() never ran
 
-  const std::tuple<std::string, int, int> key(face, render_size, supersample);
+  const ContextKey key(face, render_size, supersample, boldness);
   auto it = g_contexts->find(key);
   if (it == g_contexts->end()) {
     // One line per created context: a player can read the observed
     // size-to-face table straight out of H4CN.log and copy the [fonts.NN]
-    // keys (and per-size supersample) from it.
-    char message[192];
-    sprintf_s(message, "game size %d -> '%s' cell %d px ss%d", game_size,
-              face.c_str(), render_size, supersample);
+    // keys (and per-size raster knobs) from it.
+    char message[224];
+    sprintf_s(message, "game size %d -> '%s' cell %d px ss%d bold%.2f",
+              game_size, face.c_str(), render_size, supersample, boldness);
     DiagLog(message);
     std::unique_ptr<FontContext> created(
-        new FontContext(face, render_size, supersample));
+        new FontContext(face, render_size, supersample, boldness));
     if (!created->valid()) {
-      // Creation is attempted exactly once per (face, size, supersample)
-      // triple (the failed context stays cached), so this is already a
+      // Creation is attempted exactly once per (face, size, supersample,
+      // boldness) key (the failed context stays cached), so this is already a
       // once-per-key report.
       char failed[192];
       sprintf_s(failed, "GDI context for '%s' cell %d failed to create",
@@ -532,8 +589,8 @@ void InitFontCache() {
   std::lock_guard<std::mutex> lock(g_mutex);
   MemoReset();
   if (g_contexts == nullptr) {
-    g_contexts = new (std::nothrow) std::map<std::tuple<std::string, int, int>,
-                                             std::unique_ptr<FontContext>>();
+    g_contexts =
+        new (std::nothrow) std::map<ContextKey, std::unique_ptr<FontContext>>();
   }
 }
 

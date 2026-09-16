@@ -14,8 +14,8 @@ constants, `PascalCase` functions, `snake_case` variables).
 | `game_addrs.h` | every absolute address + each hook's expected prologue and length |
 | `inline_hook.*` | prologue check, patch, trampoline, restore on detach (all 7 pass `orig=nullptr`) |
 | `diagnostics.*` | `OutputDebugStringA` + `plugins\H4CN.log`; startup summary logged every run; opt-in `[general].perf_log` self-timing slots (one summary line per 2048 calls per hook) |
-| `config.*` | H4CN.toml (`toml++`): channel switches + `[render]` (supersample, ascii_original; both per-size overridable) + per-`t_font::size` face/cell overrides |
-| `font_cache.*` | `FontContext` per (face, size, supersample), advance + pixel caches, game-size→context memo (lock-free fast path), per-context recursive lock |
+| `config.*` | H4CN.toml (`toml++`): channel switches + `[render]` (supersample, ascii_original, boldness; all per-size overridable) + per-`t_font::size` face/cell overrides |
+| `font_cache.*` | `FontContext` per (face, size, supersample, boldness), advance + pixel caches, game-size→context memo (lock-free fast path), per-context recursive lock |
 | `blit.*` | `GlyphRouter` (original-bitmap vs GDI per char, the shared `Advancer`) + 4-bit alpha → RGB565 blend + `DrawLine` |
 | `wrap.*` | line breaking (`WrapText`) via the `Advancer` interface, no game memory — unit-tested |
 | `hooks.*` / `main.cc` | the 7 hooks; one-shot `Initialize()` from `DllMain` + the `zk` export, restore on detach, and the four `Heroes4GL` mod-export stubs |
@@ -57,7 +57,7 @@ Sound System MP3 decoder (loaded by `Mss32.dll`). The `.asi` suffix in CMakeList
 scan pattern, nothing to do with `Mp3dec.asi`. Check: multi-size UI on one screen, combat labels
 (draw_to_rect), mission briefing / story text (wrap), scrollable text windows, popups, mixed CN+EN
 text, number abbreviations. Proof-of-life: `plugins\H4CN.log` gets one summary line per run
-(`7/7 font hooks installed`) plus `game size NN -> '<face>' cell K px ssN` per created context.
+(`7/7 font hooks installed`) plus `game size NN -> '<face>' cell K px ssN boldX` per created context.
 Optionally place `H4CN.toml` (schema: `H4CN.example.toml`) in `plugins\` — face/cell overrides and
 channel switches; a broken file must only log and fall back to defaults.
 
@@ -97,7 +97,7 @@ channel switches; a broken file must only log and fall back to defaults.
   trim) is identical in both, so wrapping can never drift from layout (see the divide-by-zero rule
   above). Routing is per game size only (`Config::AsciiOriginal`); it never enters the
   `(face, size, supersample)` context key, and does not affect GBK or supersample of GDI glyphs.
-- One `FontContext` **per (face, rendered size, supersample)**. The game mixes a dozen-plus sizes
+- One `FontContext` **per (face, rendered size, supersample, boldness)**. The game mixes a dozen-plus sizes
   (`t_font::size` observed: 8/10/12/13/15/18/20/21/23/25/26/28 so far, see docs/PROGRESS.md §4.2).
   A single
   global font + cache keyed by code only is the old design: it destroyed and rebuilt the font and
@@ -128,7 +128,11 @@ channel switches; a broken file must only log and fall back to defaults.
   box of per-sub-pixel coverage is averaged back to the 1× cell before it is quantised to the nibble,
   which recovers sub-pixel stroke positioning GDI cannot express on its own grid; `1` is the identity
   and reproduces v3.1.0 bit-for-bit. Only the bitmap is supersampled — `Measure`/advance/line height
-  stay on the 1× font (which `Rasterize` restores on the shared DC). The face and cell height come
+  stay on the 1× font (which `Rasterize` restores on the shared DC). After the box downsample the
+  1× coverage is optionally thickened by `[render].boldness` (0..2 px): whole passes are a 3×3
+  max-dilation (+1 px each), the fraction blends toward one more, and only existing ink is spread so
+  the background never greys. It is off by default and affects only GDI glyphs, not the original-.fon
+  ASCII. The face and cell height come
   from H4CN.toml (`fallback_face` default `LiSu`, per-size `[fonts.<size>]` overrides). GBK bytes are
   converted with codepage 936 explicitly, so rendering does not depend on the system ANSI codepage.
 - H4CN.toml is read **lazily on the first hooked call** (`EnsureConfigLoaded` in `config.cc`),

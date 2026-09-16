@@ -37,6 +37,7 @@ void TestEmptyTextKeepsDefaults() {
   CHECK(cfg.default_bias == 4);
   CHECK(cfg.render_supersample == 2);  // branch experimental default
   CHECK(cfg.render_ascii_original);    // branch experimental default (on)
+  CHECK(cfg.render_boldness == 0.0);   // off by default
   CHECK(cfg.per_size.empty());
   std::string face;
   int render = 0;
@@ -296,6 +297,44 @@ void TestAsciiOriginal() {
   CHECK(cfg.render_ascii_original);  // 1 is an integer, not a bool -> default
 }
 
+void TestBoldness() {
+  // Off by default; Boldness() reports it for sizes with no override.
+  const h4cn::Config def = h4cn::ParseConfig("", nullptr);
+  CHECK(def.render_boldness == 0.0);
+  CHECK(def.Boldness(16) == 0.0);
+
+  // Global values parse, including the integer spelling of a float.
+  std::vector<std::string> p0;
+  const h4cn::Config glob =
+      h4cn::ParseConfig("[render]\nboldness = 0.75\n", &p0);
+  CHECK(p0.empty());
+  CHECK(glob.Boldness(16) == 0.75);
+  CHECK(h4cn::ParseConfig("[render]\nboldness = 1\n", nullptr).Boldness(16) ==
+        1.0);
+
+  // Per-size override wins; other sizes keep the global.
+  const h4cn::Config mixed = h4cn::ParseConfig(
+      "[render]\nboldness = 0.4\n[fonts.8]\nboldness = 1.2\n", nullptr);
+  CHECK(mixed.Boldness(8) == 1.2);
+  CHECK(mixed.Boldness(16) == 0.4);
+
+  // Out of range and non-numbers are rejected, defaults kept.
+  std::vector<std::string> bad;
+  const h4cn::Config r1 = h4cn::ParseConfig("[render]\nboldness = 9\n", &bad);
+  CHECK(CountProblems(bad, "'boldness' out of range") == 1);
+  CHECK(r1.Boldness(16) == 0.0);
+  std::vector<std::string> bad2;
+  const h4cn::Config r2 =
+      h4cn::ParseConfig("[render]\nboldness = \"bold\"\n", &bad2);
+  CHECK(CountProblems(bad2, "'boldness' must be a number") == 1);
+  CHECK(r2.Boldness(16) == 0.0);
+
+  // The per-size key must not trip the unknown-key path.
+  std::vector<std::string> ok;
+  h4cn::ParseConfig("[fonts.20]\nboldness = 0.5\n", &ok);
+  CHECK(ok.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -309,6 +348,7 @@ int main() {
     TestRenderSupersample();
     TestPerSizeSupersampleOverride();
     TestAsciiOriginal();
+    TestBoldness();
     TestUtf8FaceNameRoundTrips();
     TestOversizedAndNegativeBounds();
     TestUnparseableBiasKeepsMappingUsable();

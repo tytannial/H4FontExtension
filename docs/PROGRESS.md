@@ -379,9 +379,14 @@ IsGbkTrail(b): 0x40<=b<=0x7E || 0x80<=b<=0xFE
   Hermite/Lanczos/xBRZ 的思路，但挪到我们能控制的**源字形这一级**——DIB 与第二把 HFONT 放大
   N×，字形画进去后把每 N×N 子像素覆盖**盒式降采样**回 1× 再量化到 4bit nibble，于是细笔画能落在
   半像素位置（GDI 1× 网格给不出的中间覆盖）。`supersample=1` 时 `Rasterize` 逐位回到 v3.1.0。
-  缓存键相应从 (face, cell) 扩成 **(face, cell, supersample)** 三元组。
+  缓存键相应从 (face, cell) 扩成 **(face, cell, supersample, boldness)**。
   只放大位图：`Measure`/`advance`/`line_height` 仍用 1× 字体（`Rasterize` 结束后在共享 DC 上还原
   `font_`），测宽与换行完全不变，故 #5/#6/#7 行数一致、滚动条不会除零。
+- **笔画加粗**（全局 `[render].boldness`，默认 **0.0**=关，可被 `[fonts.<size>].boldness` 逐字号
+  覆盖；见 §7.7）：降采样后、量化前，对 1× 覆盖率做 3×3 取最大**膨胀**——整数部分每次 +1 px，小数
+  部分再膨胀一次后按比例插值，故 `0.5`=半像素软加粗、`1.0`=+1 px、`2.0`=+2 px。只扩散已有墨迹，
+  背景不会被涂灰；**仅作用于 GDI 字形**（汉字 / 未保留的 ASCII），不影响原版位图 ASCII。用于中文字体
+  笔画偏细时加粗（注意过大接近 2 会让小字号字腔糊死）。
 - **ASCII 保原版**（全局 `[render].ascii_original`，本分支默认 **开**，可被 `[fonts.<size>].ascii_original`
   逐字号覆盖；见 §7.7）：替换字体都是中文字体，拉丁/数字/标点字形是最差的一环；而原版 `.fon` 的字形表
   是**连续**的 `glyphs[ch - first_char]`（实测各 size first_char=0x1F、glyph_count=225 → 完整覆盖
@@ -424,8 +429,8 @@ clr=(M0&(16*(M1&clr)+nMask*((M1&fg)-(M1&clr))))+(M2&(16*(M3&clr)+nMask*((M3&fg)-
 | `game_addrs.h` | 全部绝对地址 + `HookTarget`（地址 / 长度 / 期望序言），注释里记每个目标的指令长度拆解 |
 | `inline_hook.*` | 序言比对 → 打补丁 → trampoline → `UninstallAllHooks()` 还原原字节；返回失败原因枚举 |
 | `diagnostics.*` | `DiagLog`：每条都 ODS + 追加 `plugins\H4CN.log`（带本地时间戳）；启动小结每次运行写一行（版本 + hook 计数），字体替换/上下文失败也报 |
-| `config.*` | `H4CN.toml`（`deps/toml.hpp` = toml++ 单头，仅此 TU）：`[general]` 通道开关 + `[render]`（supersample、ascii_original，均可被 `[fonts.<size>]` 逐字号覆盖）+ `[fonts]`/`[fonts.<size>]` face/cell；纯解析 `ParseConfig`（host 可单测）+ `EnsureConfigLoaded`（首帧懒加载，不在 `DllMain`） |
-| `font_cache.*` | 按 (face, cell, supersample) 的 `FontContext`（HFONT + 兼容 DC + 32bpp DIB section，实现 `Advancer`）、advance 与像素两级缓存、`GetFontContext`（解析配置并建/缓存）、`KeepOriginalAscii`、`PatchFontMetrics` |
+| `config.*` | `H4CN.toml`（`deps/toml.hpp` = toml++ 单头，仅此 TU）：`[general]` 通道开关 + `[render]`（supersample、ascii_original、boldness，均可被 `[fonts.<size>]` 逐字号覆盖）+ `[fonts]`/`[fonts.<size>]` face/cell；纯解析 `ParseConfig`（host 可单测）+ `EnsureConfigLoaded`（首帧懒加载，不在 `DllMain`） |
+| `font_cache.*` | 按 (face, cell, supersample, boldness) 的 `FontContext`（HFONT + 兼容 DC + 32bpp DIB section，实现 `Advancer`）、advance 与像素两级缓存、`GetFontContext`（解析配置并建/缓存）、`KeepOriginalAscii`、`PatchFontMetrics` |
 | `blit.*` | `GlyphRouter`（原版位图 vs GDI 的逐字裁决，兼作测量用 `Advancer`）+ 4bit alpha → RGB565 混合（`BlitGlyph` 走墨迹盒 / kept ASCII 直调 `t_font_bitmap::draw_to@0x71B820`）+ `DrawLine` |
 | `wrap.*` | `WrapText`（**唯一**断行实现）+ `WrapTextOptimal`（复刻 0x71C5E0 的 min..max 增长搜索）+ `DecodeChar`；经 `Advancer` 测量，不碰游戏内存/GDI，host 可单测 |
 | `hooks.*` | 7 个 hook 函数 + `InstallHooks()` |
@@ -456,7 +461,7 @@ Hook 之间的分工要点：#1–#7 全部全量替换原实现（`orig` 传 `n
 - 纯逻辑（`ParseConfig` + `Config::Resolve`）无 Windows 依赖，`config_test.cc` 直接喂字符串断言。
 - `[render].supersample`（全局，整数 1..4，默认 **2**）+ 可选 `[fonts.<size>].supersample`（逐字号
   覆盖，同样 1..4）：字形光栅化的超采样倍数，详见 §7.3「超采样」条。`Config::Resolve` 输出该字号最终
-  生效值（per-size > 全局），`GetFontContext` 据此建 (face, cell, ss) 三元组缓存。`1` = 逐位复刻 v3.1.0
+  生效值（per-size > 全局），`GetFontContext` 据此建 (face, cell, ss, boldness) 缓存键。`1` = 逐位复刻 v3.1.0
   观感（稳定基线，小字号建议点对点更锐利），`2` = 全局实验默认。越界/非整数按坏值忽略回落。合并回
   master 前须决定是否把全局默认改回 1（AGENTS「缺省复刻旧行为」）。
 - `[render].ascii_original`（全局，bool，默认 **true**）+ 可选 `[fonts.<size>].ascii_original`（逐字号
@@ -464,6 +469,10 @@ Hook 之间的分工要点：#1–#7 全部全量替换原实现（`orig` 传 `n
   `Config::AsciiOriginal(game_size)` 输出最终生效值（per-size > 全局），`GlyphRouter` 据此逐字决定
   原版 vs GDI（并做 `first_char..glyph_count` 范围回落）。`false` = ASCII 也走 GDI 替换字体（v3.1.0 做法）。
   合并回 master 前须决定是否把默认改回 false（AGENTS「缺省复刻旧行为」）。
+- `[render].boldness`（全局，double，默认 **0.0**=关，范围 0.0..2.0）+ 可选
+  `[fonts.<size>].boldness`（逐字号覆盖）：笔画加粗量，详见 §7.3「笔画加粗」条。
+  `Config::Boldness(game_size)` 输出最终生效值（per-size > 全局），并入 `GetFontContext` 的缓存键。
+  越界/非数按坏值忽略回落。默认关，故不配置时逐位不变。
 
 
 ## 8. 已知问题的技术分析

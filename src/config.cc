@@ -32,6 +32,11 @@ constexpr int kMaxFacePx = 256;  // DIB sides are 3x this; more is a typo.
 constexpr int kMinSupersample = 1;
 constexpr int kMaxSupersample = 4;
 
+// Boldness is a coverage-dilation amount in pixels. 0 = off; the ceiling keeps
+// a typo from closing every counter in a small glyph.
+constexpr double kMinBoldness = 0.0;
+constexpr double kMaxBoldness = 2.0;
+
 void Add(std::vector<std::string>* problems, const std::string& line) {
   if (problems != nullptr) problems->push_back(line);
 }
@@ -86,6 +91,32 @@ bool GetInt(const toml::table& tbl, std::string_view key, int* target,
     return false;
   }
   *target = static_cast<int>(value);
+  return true;
+}
+
+// Accepts both TOML integers and floats (a player writes `1` as easily as
+// `1.0`). Returns whether a usable in-range value was applied.
+bool GetDouble(const toml::table& tbl, std::string_view key, double* target,
+               const std::string& path, std::vector<std::string>* problems,
+               double lo, double hi) {
+  const toml::node* node = tbl.get(key);
+  if (node == nullptr) return false;
+  double value = 0.0;
+  if (const toml::value<double>* v = node->as_floating_point()) {
+    value = v->get();
+  } else if (const toml::value<int64_t>* i = node->as_integer()) {
+    value = static_cast<double>(i->get());
+  } else {
+    Add(problems, path + ": '" + std::string(key) +
+                      "' must be a number, "
+                      "ignored");
+    return false;
+  }
+  if (value < lo || value > hi) {
+    Add(problems, path + ": '" + std::string(key) + "' out of range, ignored");
+    return false;
+  }
+  *target = value;
   return true;
 }
 
@@ -158,6 +189,14 @@ bool Config::AsciiOriginal(int game_size) const {
   return render_ascii_original;
 }
 
+double Config::Boldness(int game_size) const {
+  const auto it = per_size.find(game_size);
+  if (it != per_size.end() && it->second.has_boldness) {
+    return it->second.boldness;
+  }
+  return render_boldness;
+}
+
 Config ParseConfig(const std::string& toml_text,
                    std::vector<std::string>* problems) {
   Config cfg;
@@ -198,8 +237,10 @@ Config ParseConfig(const std::string& toml_text,
     }
     GetBool(*render, "ascii_original", &cfg.render_ascii_original, "[render]",
             problems);
-    WarnUnknown(*render, "[render]", {"supersample", "ascii_original"},
-                problems);
+    GetDouble(*render, "boldness", &cfg.render_boldness, "[render]", problems,
+              kMinBoldness, kMaxBoldness);
+    WarnUnknown(*render, "[render]",
+                {"supersample", "ascii_original", "boldness"}, problems);
   } else if (root.get("render") != nullptr) {
     Add(problems, "config: [render] must be a table");
   }
@@ -266,9 +307,12 @@ Config ParseConfig(const std::string& toml_text,
       }
       mapping.has_ascii_original = GetBool(
           *m, "ascii_original", &mapping.ascii_original, path, problems);
-      WarnUnknown(*m, path,
-                  {"face", "size", "bias", "supersample", "ascii_original"},
-                  problems);
+      mapping.has_boldness = GetDouble(*m, "boldness", &mapping.boldness, path,
+                                       problems, kMinBoldness, kMaxBoldness);
+      WarnUnknown(
+          *m, path,
+          {"face", "size", "bias", "supersample", "ascii_original", "boldness"},
+          problems);
       cfg.per_size[size] = mapping;
     }
   } else if (root.get("fonts") != nullptr) {

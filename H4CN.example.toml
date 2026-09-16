@@ -43,6 +43,13 @@ supersample = 2
 # 只改这些字符的绘制与测宽,不影响汉字。可按字号覆盖(见 [fonts.<size>])。
 ascii_original = true
 
+# 笔画加粗(0.0 关闭,最大 2.0 = 覆盖率向外膨胀最多 2 px)。用 3×3 取最大做膨胀,
+# 只把已有墨迹往外扩,不会把背景涂灰。中文字体笔画偏细时用它加粗;过大(接近 2)
+# 会让小字号的字腔(封闭区域)糊死,建议从小往大调。
+#   0.0 = 关闭(默认);0.5 = 半像素软加粗;1.0 = +1 px(常用"加粗");2.0 = +2 px
+# 只作用于 GDI 字形(汉字/未保留的 ASCII),不影响原版位图 ASCII。可按字号覆盖。
+boldness = 0.0
+
 [fonts]
 # 所有游戏字号默认使用的替换字体(UTF-8 字体名,如 "LiSu" 隶书、"SimHei" 黑体、
 # "Microsoft YaHei" 微软雅黑)。需系统已安装该字体,否则 Windows 会静默替换,
@@ -57,13 +64,14 @@ default_bias = 4
 # 没写进配置的 size 照样工作(走 fallback + default_bias),并会在 H4CN.log 里
 # 以 `game size NN -> ...` 出现,照它补配置即可。
 #
-# 每个表里五个键都可选。size/bias 优先级:size > bias > [fonts].default_bias:
-#   face          = "字体名"  该字号换用的 GDI 字体(省略 = fallback_face)
-#   size          = N         直接指定 GDI 像素高(1..256)
-#   bias          = K         该字号的 size+K 偏置
-#   supersample   = N         该字号超采样倍数(1..4),覆盖 [render].supersample;
-#                             1 = 这个字号回到点对点原始光栅(小字更锐利常用)
-#   ascii_original = true/  false  覆盖 [render].ascii_original(该字号 ASCII 是否用原版位图)
+# 每个表里六个键都可选。size/bias 优先级:size > bias > [fonts].default_bias:
+#   face           = "字体名"  该字号换用的 GDI 字体(省略 = fallback_face)
+#   size           = N         直接指定 GDI 像素高(1..256)
+#   bias           = K         该字号的 size+K 偏置
+#   supersample    = N         该字号超采样倍数(1..4),覆盖 [render].supersample;
+#                              1 = 这个字号回到点对点原始光栅(小字更锐利常用)
+#   ascii_original = true/false 覆盖 [render].ascii_original(ASCII 是否用原版位图)
+#   boldness       = X         覆盖 [render].boldness(该字号笔画加粗量,0..2)
 
 # 例:最大的标题字(资源名义 28)换黑体并加大到 35 px:
 [fonts.28]

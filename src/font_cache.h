@@ -45,10 +45,12 @@ class FontContext : public Advancer {
  public:
   // `face_utf8` is the configured font family name; converted to UTF-16 for
   // CreateFontW. `supersample` is the (already-resolved, per game size) Nx
-  // factor this context rasterises at; 1 is the raw v3.1.0 path. Creates the
-  // DC, DIB section and font. Check valid() before use: GDI or memory
-  // exhaustion leaves the object unusable rather than throwing.
-  FontContext(std::string face_utf8, int render_size, int supersample);
+  // factor this context rasterises at; 1 is the raw v3.1.0 path. `boldness` is
+  // the resolved stroke-thickening amount (0 = off). Creates the DC, DIB
+  // section and font. Check valid() before use: GDI or memory exhaustion leaves
+  // the object unusable rather than throwing.
+  FontContext(std::string face_utf8, int render_size, int supersample,
+              double boldness);
   ~FontContext();
 
   FontContext(const FontContext&) = delete;
@@ -117,6 +119,10 @@ class FontContext : public Advancer {
   // which gives small CJK strokes sub-pixel positioning GDI cannot express on
   // its own 1x grid. Fixed for the life of the context.
   int supersample_ = 1;
+
+  // Stroke thickening (coverage dilation) in pixels, 0 = off. Applied to the
+  // downsampled 1x coverage before quantisation so CJK strokes read bolder.
+  double boldness_ = 0.0;
 
   // GDI handles kept as void* so this header does not pull in Windows.h.
   void* font_ = nullptr;  // HFONT
