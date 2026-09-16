@@ -374,12 +374,20 @@ IsGbkTrail(b): 0x40<=b<=0x7E || 0x80<=b<=0xFE
   H4CN.toml 按 `t_font::size` 解析（§7.7），默认「size + bias」且每 size 一个，故与旧的每字号一个等价。
 - `Rasterize` 直接读 `CreateDIBSection` 返回的 `bits` 指针（不再 `GetDIBits`），转换时算出
   **墨迹包围盒**（含烘焙的投影），`BlitGlyph` 只遍历这块区域并跳过零覆盖像素。
+- **光栅化后端**（全局 `[render].backend`，默认 **`directwrite`**，可被 `[fonts.<size>].backend` 逐字号
+  覆盖；见 §7.7）：字形像素与度量由一个 `Rasterizer` 接缝产出（`render_backend.h`），两套实现——`gdi`
+  （v3.1.0 的 `CreateFontW`+`TextOut`→DIB，逐位一致）与 `directwrite`（`IDWriteBitmapRenderTarget1` 锁
+  `GRAYSCALE` 的 `DrawGlyphRun`，premultiplied alpha 通道即覆盖率，不受系统 ClearType 影响）。后端只替换
+  「度量来源 + supersample× 覆盖率网格」两件事，下游盒式降采样 / 加粗 / 量化 / 阴影 / 墨迹盒完全共享。
+  DirectWrite 用 **design metrics** 缩放到单元，advance 与 GDI 的整像素度量不逐位相同 → 换行/居中可能差
+  ~1px（但断行与绘制用同一值，自洽，不会除零）。缺 `IDWriteBitmapRenderTarget1`（早于 Win7 SP1）时该后端
+  建不起来，`H4CN.log` 报一行，设 `backend = "gdi"` 即回落。
 - **超采样**（全局 `[render].supersample`，本分支默认 2，可被 `[fonts.<size>].supersample` 逐字号
   覆盖——小字点对点更锐利；见 §7.7）：借用 Heroes4GL 在**显示端**做
   Hermite/Lanczos/xBRZ 的思路，但挪到我们能控制的**源字形这一级**——DIB 与第二把 HFONT 放大
   N×，字形画进去后把每 N×N 子像素覆盖**盒式降采样**回 1× 再量化到 4bit nibble，于是细笔画能落在
   半像素位置（GDI 1× 网格给不出的中间覆盖）。`supersample=1` 时 `Rasterize` 逐位回到 v3.1.0。
-  缓存键相应从 (face, cell) 扩成 **(face, cell, supersample, boldness)**。
+  缓存键相应从 (face, cell) 扩成 **(face, cell, supersample, boldness, backend)**。
   只放大位图：`Measure`/`advance`/`line_height` 仍用 1× 字体（`Rasterize` 结束后在共享 DC 上还原
   `font_`），测宽与换行完全不变，故 #5/#6/#7 行数一致、滚动条不会除零。
 - **笔画加粗**（全局 `[render].boldness`，默认 **0.0**=关，可被 `[fonts.<size>].boldness` 逐字号
@@ -402,8 +410,9 @@ IsGbkTrail(b): 0x40<=b<=0x7E || 0x80<=b<=0xFE
 `size` 即 t_font+0x04（`t_font_read`@0x71BEE0 证实是资源里的单字节），是游戏位图字体的身份
 （`get_font@0x875BC0` 按它二分 `g_fonts`）。`GetFontContext` 用 `Config::Resolve` 把 size 映射到
 `{face, cell}`：默认 `cell = size + [fonts].default_bias`（**4**，与配置出现前一致），可被
-`[fonts.<size>]` 的 `size`/`bias` 覆盖（见 §7.7）。每次 Hook 进入时把 **`TEXTMETRIC.tmHeight`**
-（GDI 实测单元高度）写入 `font->line_height`(+0x0C)，使未 Hook 路径（`t_text_window_paint`、
+  `[fonts.<size>]` 的 `size`/`bias` 覆盖（见 §7.7）。每次 Hook 进入时把 **`Rasterizer::line_height()`**
+  （rasteriser 实测单元高度：GDI 后端 = `TEXTMETRIC.tmHeight`，DirectWrite 后端 = design metrics 缩放到单元）
+  写入 `font->line_height`(+0x0C)，使未 Hook 路径（`t_text_window_paint`、
 `t_text_window_update_layout` 等）的行距与我们实际绘制用的高度一致；绘制/换行的推进量同样用
 `tmHeight`。这一写回受 `[general].patch_line_height` 开关控制（默认开）。
 
@@ -429,8 +438,9 @@ clr=(M0&(16*(M1&clr)+nMask*((M1&fg)-(M1&clr))))+(M2&(16*(M3&clr)+nMask*((M3&fg)-
 | `game_addrs.h` | 全部绝对地址 + `HookTarget`（地址 / 长度 / 期望序言），注释里记每个目标的指令长度拆解 |
 | `inline_hook.*` | 序言比对 → 打补丁 → trampoline → `UninstallAllHooks()` 还原原字节；返回失败原因枚举 |
 | `diagnostics.*` | `DiagLog`：每条都 ODS + 追加 `plugins\H4CN.log`（带本地时间戳）；启动小结每次运行写一行（版本 + hook 计数），字体替换/上下文失败也报 |
-| `config.*` | `H4CN.toml`（`deps/toml.hpp` = toml++ 单头，仅此 TU）：`[general]` 通道开关 + `[render]`（supersample、ascii_original、boldness，均可被 `[fonts.<size>]` 逐字号覆盖）+ `[fonts]`/`[fonts.<size>]` face/cell；纯解析 `ParseConfig`（host 可单测）+ `EnsureConfigLoaded`（首帧懒加载，不在 `DllMain`） |
-| `font_cache.*` | 按 (face, cell, supersample, boldness) 的 `FontContext`（HFONT + 兼容 DC + 32bpp DIB section，实现 `Advancer`）、advance 与像素两级缓存、`GetFontContext`（解析配置并建/缓存）、`KeepOriginalAscii`、`PatchFontMetrics` |
+| `config.*` | `H4CN.toml`（`deps/toml.hpp` = toml++ 单头，仅此 TU）：`[general]` 通道开关 + `[render]`（backend、supersample、ascii_original、boldness，均可被 `[fonts.<size>]` 逐字号覆盖）+ `[fonts]`/`[fonts.<size>]` face/cell；纯解析 `ParseConfig`（host 可单测）+ `EnsureConfigLoaded`（首帧懒加载，不在 `DllMain`） |
+| `font_cache.*` | 按 (face, cell, supersample, boldness, backend) 的 `FontContext`（持有一个 `Rasterizer` 后端 + advance/像素两级缓存，实现 `Advancer`）、`GetFontContext`（解析配置并建/缓存）、`KeepOriginalAscii`、`PatchFontMetrics`；以及引擎无关的后处理（盒式降采样→加粗→量化→烘焙阴影→墨迹盒） |
+| `render_backend.h` + `raster_gdi.cc` / `raster_dwrite.cc` | `Rasterizer` 接缝：`Measure`(纯度量) + `line_height` + `RenderCoverage`(返回 supersample× 的 0..255 覆盖率网格)。**GDI** 后端 = v3.1.0 的 `CreateFontW`+`TextOutW`→32bpp DIB→读回 `255-gray`（逐位复刻）；**DirectWrite** 后端 = `IDWriteBitmapRenderTarget1` 锁 `GRAYSCALE`(premultiplied alpha，alpha 通道即覆盖率) + `DrawGlyphRun`，度量取 design metrics 缩放到单元。每字号由 `[render].backend` 选择（默认 `directwrite`，异常回落 `gdi`） |
 | `blit.*` | `GlyphRouter`（原版位图 vs GDI 的逐字裁决，兼作测量用 `Advancer`）+ 4bit alpha → RGB565 混合（`BlitGlyph` 走墨迹盒 / kept ASCII 直调 `t_font_bitmap::draw_to@0x71B820`）+ `DrawLine` |
 | `wrap.*` | `WrapText`（**唯一**断行实现）+ `WrapTextOptimal`（复刻 0x71C5E0 的 min..max 增长搜索）+ `DecodeChar`；经 `Advancer` 测量，不碰游戏内存/GDI，host 可单测 |
 | `hooks.*` | 7 个 hook 函数 + `InstallHooks()` |
@@ -473,6 +483,11 @@ Hook 之间的分工要点：#1–#7 全部全量替换原实现（`orig` 传 `n
   `[fonts.<size>].boldness`（逐字号覆盖）：笔画加粗量，详见 §7.3「笔画加粗」条。
   `Config::Boldness(game_size)` 输出最终生效值（per-size > 全局），并入 `GetFontContext` 的缓存键。
   越界/非数按坏值忽略回落。默认关，故不配置时逐位不变。
+- `[render].backend`（全局，字符串，默认 **`directwrite`**）+ 可选 `[fonts.<size>].backend`（逐字号覆盖）：
+  字形光栅化引擎，取值 `gdi` / `directwrite`（大小写不敏感，另接受 `dwrite` 简写）。`Config::Backend(game_size)`
+  输出最终生效值（per-size > 全局），并入 `GetFontContext` 的缓存键，`H4CN.log` 每个 context 记一行
+  `... backend=<gdi|directwrite>`。未知词/非字符串按坏值忽略回落默认。`gdi` = 逐位复刻 v3.1.0（老系统或观感
+  异常时的回退）。DirectWrite 为默认，但首版**待游戏内像素校准**，详见 §7.3「光栅化后端」条。
 
 
 ## 8. 已知问题的技术分析
@@ -521,8 +536,9 @@ Strawberry Perl 附带的 `cmake.exe` 会以 `0xC000007B` 崩溃），再跑
 `cmake --preset x86-<cfg>` + `cmake --build --preset x86-<cfg>`（`CMakePresets.json`，Ninja）。
 产物永远是 32 位 PE：`heroes4.exe` 是 32 位，`game_types.h` 的 `static_assert` 故意在 x64 下编译失败。
 
-CMakeLists.txt：C++20、`/W4 /permissive-`、链接 kernel32+gdi32+user32（`GetDC`/`ReleaseDC` 在
-user32）、`OUTPUT_NAME H4CN` + `SUFFIX ".asi"` + `PREFIX ""` + `DEBUG_POSTFIX ""`；
+CMakeLists.txt：C++20、`/W4 /permissive-`、链接 kernel32+gdi32+user32+dwrite（`GetDC`/`ReleaseDC` 在
+user32，`dwrite` 为 DirectWrite 光栅化后端；`gdi32` 仍由 GDI 后端与 DirectWrite 后端的
+`IDWriteGdiInterop`/`GetObject(DIBSECTION)` 读回使用）、`OUTPUT_NAME H4CN` + `SUFFIX ".asi"` + `PREFIX ""` + `DEBUG_POSTFIX ""`；
 可选 `H4CN_DEPLOY_DIR`（→ `H4CN.asi`）与 `H4CN_MOD_DIR`（→ `H4CN.mod`）非空时各 POST_BUILD 拷一份过去。
 CRT 为默认 `/MD`（Debug 是 `/MDd`）：**Release 目标机需装 VC++ 2015-2022 x86 运行库；Debug 版依赖
 调试版 CRT（`MSVCP140D/VCRUNTIME140D/ucrtbased`），只在装了 VS 的机器上能加载，不可外发。**
