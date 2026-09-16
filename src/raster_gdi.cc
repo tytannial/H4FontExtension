@@ -265,13 +265,4 @@ std::unique_ptr<Rasterizer> CreateGdiRasterizer(const std::wstring& family,
   return std::make_unique<GdiRasterizer>(family, render_size, supersample);
 }
 
-std::unique_ptr<Rasterizer> CreateRasterizer(RasterBackend backend,
-                                             const std::wstring& family,
-                                             int render_size, int supersample) {
-  // The DirectWrite backend lands in a later commit; until then every selection
-  // resolves to GDI so the split is behaviour-neutral.
-  (void)backend;
-  return CreateGdiRasterizer(family, render_size, supersample);
-}
-
 }  // namespace h4cn

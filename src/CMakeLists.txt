@@ -23,6 +23,7 @@ add_library(H4CN SHARED
     inline_hook.cc
     inline_hook.h
     main.cc
+    raster_dwrite.cc
     raster_gdi.cc
     raster_util.h
     render_backend.h
@@ -70,10 +71,13 @@ else()
     message(STATUS "IPO not supported, Release builds without LTCG: ${H4CN_IPO_OUTPUT}")
 endif()
 
-# gdi32 renders the glyphs, user32 hands out the screen DC (GetDC/ReleaseDC) and
-# kernel32 provides the memory and code-patching APIs. Nothing else: the blitter
-# is hand-written, so no USER32 drawing call sneaks in.
+# gdi32 renders the GDI-backend glyphs (and hands out the DIB the DirectWrite
+# backend reads back), user32 hands out the screen DC (GetDC/ReleaseDC), kernel32
+# provides the memory and code-patching APIs, and dwrite is the DirectWrite glyph
+# rasteriser selected by [render].backend. Nothing else: the blitter is
+# hand-written, so no other drawing call sneaks in.
 target_link_libraries(H4CN PRIVATE
+    dwrite
     gdi32
     kernel32
     user32
