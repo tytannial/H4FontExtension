@@ -85,56 +85,89 @@ default_bias = 4
 # 例:最大的标题字(资源名义 28)换黑体并加大到 35 px:
 [fonts.28]
 bias = 7
-face = "LiSu"
+face = "隶书"
+
+[fonts.27]
+bias = 6
+face = "隶书"
 
 # 例:根据不同的字体放大不同比例
 [fonts.26]
 bias = 6
-face = "LiSu"
+face = "隶书"
 
 [fonts.25]
 bias = 6
-face = "LiSu"
+face = "隶书"
+
+[fonts.24]
+bias = 6
+face = "隶书"
 
 [fonts.23]
 bias = 6
-face = "LiSu"
+face = "隶书"
+
+[fonts.22]
+bias = 6
+face = "隶书"
 
 [fonts.21]
 bias = 5
-face = "LiSu"
+face = "隶书"
 
 [fonts.20]
 bias = 5
-face = "LiSu"
+face = "隶书"
+
+[fonts.19]
+bias = 5
+face = "隶书"
 
 [fonts.18]
 bias = 5
-face = "LiSu"
+face = "隶书"
+
+[fonts.17]
+bias = 4
+face = "隶书"
 
 [fonts.16]
 bias = 4
-face = "LiSu"
+face = "隶书"
 
 [fonts.15]
-bias = 4
-face = "LiSu"
+bias = 3
+face = "隶书"
+
+[fonts.14]
+bias = 3
+face = "黑体"
 
 [fonts.13]
 bias = 3
-face = "LiSu"
+face = "黑体"
 
 # 例:最小的几档字号点对点更清楚,关掉超采样(其余字号仍走全局 supersample=2):
 [fonts.12]
 bias = 3
-face = "LiSu"
+face = "黑体"
+
+[fonts.11]
+bias = 3
+face = "黑体"
 
 [fonts.10]
-bias = 0
-face = "SimSun"
+bias = 2
+face = "宋体"
+supersample = 1
+
+[fonts.9]
+bias = 2
+face = "宋体"
 supersample = 1
 
 [fonts.8]
-bias = 0
-face = "SimSun"
+bias = 2
+face = "宋体"
 supersample = 1
