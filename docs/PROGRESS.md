@@ -155,8 +155,16 @@ UI 文本控件: t_text_window_set_text@0x886830 / set_font@0x886790 / on_size_c
 弹框: sub_838630(77调用者) → get_wrapped_height@0x71C900; sub_8CAE90 → wrap_text_mm@0x71C5E0
 ```
 
-### 3.4 release 中不存在的 font.obj 函数（勿再找）
-`t_font_bitmap::create`、`t_font_bitmap::write`、`t_font::write`、`t_font(HHHHH)` 构造、`longest_word_length`（内联）、`get_character`（内联为 `this->glyphs[c]`）。
+### 3.4 release 中不存在或内联的字体符号（勿再找 / 勿逐一命名）
+
+> 2026-09-30 对照 `heroes4_debug.map` 对 `t_font@@` / `t_font_bitmap` / `standard_fonts.obj` 全量穷尽核
+> 对：map 里凡标独立 `f` 的字体方法（font.obj 21 项 + `get_font@standard_fonts` + text_window/button 的
+> 字体入口）在 IDA **已全部命名**；下列均为 `f i`（inline）或被 /OPT:REF 剔除，release 无独立实体，**不可命名**。
+
+- **/OPT:REF 剔除（序列化/未引用）**：`t_font_bitmap::create`@7cbf10、`t_font_bitmap::write`@7cc291、`t_font::write`@7cc923、`t_font(HHHHH)` 五参构造@7cc376。
+- **内联访问器 / 小方法**（map 标 `f i`）：`t_font::get_height`@5f9980、`t_font::get_rect`@982ee0、`t_font::get_character`@7cd580（内联为 `this->glyphs[c]`）、`t_font::longest_word_length`@7cce1a（内联进 `wrap_text_mm`）、`t_font_bitmap::get_leading_space`@7cd540 / `get_trailing_space`@7cd560、`t_text_window::get_font`@5c84b0、`t_font_bitmap` 的 `??_E`@7cd3d0 与标量 dtor@7cd4e0（vftable 槽，已并入 §3.2 集群）。
+- **`t_cached_ptr<t_font>` 智能指针访问器**（全部 inline，随各 TU 的 COMDAT 折叠，无字体专属实体）：ctor@4a6580/5f9ce0、dtor@4a6580、operator->@5f9d50/5c90f0、get@5fa600、assign@5fa590、operator=@5f9d70。
+- **`abstract_cache<t_font>` / `t_abstract_resource_cache_data<t_font>` 框架方法**（inline@823040/823070/8230f0/823130/823160/822ff0 等）：`add_reference`/`do_get`/`get_load_cost`/`remove_reference`/`release_memory`/`read`——见 §4.1 混排区结论，属通用缓存框架实例化，不作字体命名。
 
 ### 3.5 换行容器 `t_string_vector`（已标定类型 + 语义）
 - **`t_string_vector`**（16B）= `std::vector<t_vc6_string>`：`+0x0 _x0(alloc)`、`+0x4 _Begin`、`+0x8 _End`、`+0xC _Myend`。→ 现有 `HookFontWrapText` 读 `lines->begin/+4`、`lines->end/+8` **正确**。
@@ -176,6 +184,14 @@ UI 文本控件: t_text_window_set_text@0x886830 / set_font@0x886790 / on_size_c
 | 0x764CD0 | t_font_cache_do_read | @8231E0；`new t_font(28)+ctor+read` |
 | 0x764E30 / 0x764F30 | cache_data deleting dtor ×2 | @8234F0 |
 | 0x7651C0 | t_ptr_cache_data_font_ctor | @822FB0 |
+
+> **2026-09-30 复核（IDB 已在 `t_font_cache_get@0x764870` 落同名注释）**：0x764870–0x7654B0 是
+> **多资源模板 COMDAT 混排区**，不是纯 t_font。vftable `??_7?t_pointer_cache@Vt_font@@@6B@@0x98b5c0` /
+> `?t_abstract_cache@…@0x98b5e0` / `?t_abstract_resource_cache_data@Vt_font@@@@6B@t_abstract_resource_cache_base@@@@0x98b664` /
+> `@0x98b67c` 的 t_font 缓存虚方法（`do_get`/`add_reference`/`release_memory`/`remove_reference`/`get_load_cost`，map 标 `f i`）
+> 落在 0x764b50/0x764e10/0x764f10/0x7653b0–0x7653f0 等小函数，属**通用资源缓存框架实例化**（每个资源类型共用同一套代码），
+> 非字体语义；同段 `0x764d70=std::lower_bound`、`0x765010=std::__sort(median-of-3)`、`0x765170/0x765210=insertion_sort(_inplace)`、
+> `0x764c00=t_button functor`。**这些一律保持 `sub_*`，勿按 t_font 逐一命名。** 字体专属且可命名者已尽（get/prefix/do_read/dtors/ptr_ctor）。
 
 资源名 = `<family>.<size>`（`t_resource_traits<t_font>::extension` 在 dbg 为 ".fon" 系；exe 内未找到 ".fon"/"8bpp" 明文资源字串，加载文件名逻辑在 string_table/资源目录层）。
 
@@ -303,11 +319,14 @@ UI 文本控件: t_text_window_set_text@0x886830 / set_font@0x886790 / on_size_c
 
 ## 6. 系统2：2003 新增富文本引擎（不在 map 中）
 
-- 特征：68B 全局字形表@0xAA1530（43 字形名索引）、double 宽度度量、断行候选、渲染项；与系统1并行。
-- **`heroes4_debug.map`（2002-10）无任何对应符号 → 本 map 不能用于标定系统2。** exe 中亦无 ".fon"/"MS FNT"/"8bpp" 字串（GDI 仅 6 个位图函数，无文本 API）——`Font_LoadDLL` 等 v1 猜测名待系统2独立逆工时复核。
-- 与系统1衔接点：`TextLayout_BuildLines`@0x5A67A0 会调用 `get_font`@0x875BC0 与 `t_text_window_ctor_rect`@0x8859F0（嵌入系统1窗口渲染片段）。
+- 特征（**2026-09-30 实证修正**）：字体数据是**三张全局表**而非单一 68B 表——
+  `g_t2_font_table`@0xAA1530（**6 字体槽 × 43 字形 × 68 字节**，跨度至 0xAA59B8；每项 = VC6 字形名 string + **7 个 `atoi` 整型度量**@+8..+0x24 + 列9 string + 尾哨兵 −1@+0x40；v1「double 宽度」猜测证伪）、
+  `g_t2_glyph_bitmaps`@0xACFBB0（每槽 43 位字形存在位图，6×2 dword）、`g_t2_glyph_break_next`@0xACFBE0（`[43*slot+idx]` 每字形断行后继对象指针）；字体对象另有 `+0x46`=字体槽、`+0x120`=等宽标志。与系统1并行。
+- **`heroes4_debug.map`（2002-10）无任何对应符号 → 本 map 不能用于标定系统2。** exe 中亦无 ".fon"/"MS FNT"/"8bpp" 字串。字形度量由**游戏内建 config 资源**（`sub_452590`/`sub_450CA0` 逐列读，默认名表 `dword_97DCF8`… 共 7 组各 12/17/18 名）经 `Font_InitGlyphTable`@0x59FBE0 建表（`byte_AA59B9` 懒标志）；`Font_GetGlyphEntry`@0x59FBB0 = `&g_t2_font_table[68*(glyphIdx+43*fontSlot)]`；`Font_SetGlyphNames`@0x59FED0（原 sub_59FED0）按槽写名。**`Font_LoadDLL`@0x88D500 的「DLL」系 v1 误名**——实测仅清 16 dword + `new(0xC)`，SEH tail 拆块 @0x88D562 未并回，是否真加载 DLL 待复核；`Font_Init`@0x8934B0（`byte_AD0030`）一次性构造、`Font_HasGlyph`@0x893900 查 `g_t2_glyph_bitmaps`、`Font_IsMonospace`@0x894260 读 +0x120。
+- 与系统1衔接点：`TextLayout_BuildLines`@0x5A67A0 会调用 `get_font`@0x875BC0 与 `t_text_window_ctor_rect`@0x8859F0（嵌入系统1窗口渲染片段）。**入口链（2026-09-30）**：BuildLines（size 0x1189）**仅 1 个调用者 @0x5A6406**（紧邻前块）→ 系统2 触达面很窄，缓解 P3「影响面未知」，但 0x5A6406 之上调用链与「哪些界面最终落到它」待专项反查。`Char_GetBreakType`@0x894020 / `Char_IsLineBreak`@0x894090（run 对象 +0x46=字体槽）消费 `g_t2_font_table`/位图做 UAX-14 断行。布局管线 `Text_MeasureWidth`/`Text_GetCharWidth`/`TextLayout_ComplexLayout`/`TextLayout_LinearLayout`/`Text_BuildRenderItems`/`TextWidget_*` 仍为 v1 暂定名，未逐个反编译确证（下阶段）。
 - 现有暂定名保留：Text_MeasureWidth@519950、Text_GetCharWidth@483250、TextLayout_ComplexLayout@47F780、TextLayout_LinearLayout@482C90、Text_BuildRenderItems@4869C0、Text_Invalidate@47C870、TextLayout_ClassifyBreaks@5A6670、Font_GetGlyphEntry@59FBB0、Font_InitGlyphTable@59FBE0、Font_LoadDLL@88D500、Font_ProcessDLLData@88DB60、Font_BuildBitArrays@88FDE0、Font_Init@8934B0、Font_HasGlyph@893900、Font_IsMonospace@894260、Char_GetBreakType@894020、Char_IsLineBreak@894090、Char_IsBreakCandidate@894B10、TextWidget_Render/SetText/Draw@44BD30/44BFE0/483C40、Render_Resize/GetSurface@59F370/59F4F0。
-- 未 Hook；中文若走系统2则不受插件影响（问题3）。
+- **2026-09-30 第2轮确证（已落 IDB 注释）**：布局管线四项暂定名经反编译确证成立——`Text_GetCharWidth`@0x483250（按字形 idx 取 double 宽度，em/空格比例 special-case）、`Text_MeasureWidth`@0x519950（累加字形宽度×系数）、`TextLayout_ClassifyBreaks`@0x5A6670（**UAX-14 断行分类器**，串 `Font_HasGlyph`/`Char_IsBreakCandidate`/`IsLineBreak`/`GetBreakType`/`Font_IsMonospace`→优先级 1..6）、`Char_IsBreakCandidate`@0x894B10。**系统2 文本对象字段图**：+0x40 字符缓冲、**+0x118(=+70 dword) 当前字体槽**、+0xA4(164) 可断位图、+0xCC(204) 候选位图、+0x120(288) 等宽标志、+0x278(632) 分类状态。字形表项 +0x40 既存度量又作渲染 id（`sub_6555A0` 入参）。**入口链**：`TextLayout_BuildLines`@0x5A67A0 唯一 caller@0x5A6406 落在 IDA 未建界代码块（0x5A5DB2–0x5A6500，§2.3 SEH 拆块），修复边界方可上溯 UI；但唯一 caller 已证系统2 触达面极窄。未确证：`TextLayout_ComplexLayout`/`LinearLayout`、`Text_BuildRenderItems`/`Invalidate`、`TextWidget_*`/`Render_*`、`Font_ProcessDLLData`/`BuildBitArrays`。
+- **未 Hook；实测（2026-09-30）全界面中文已正常显示，未见走系统2 的乱码旁路**——结合 BuildLines 单 caller，系统2 判为度量/布局子系统（43 内建字形度量 + em/空格比例 + UAX-14 断行 + double 渲染度量）而非通用可见中文绘制路径，问题3 风险基本关闭（若某界面实证走系统2，再针对其 `Text_*`/`TextWidget_*` 渲染层 hook）。
 
 ## 7. 插件实现
 

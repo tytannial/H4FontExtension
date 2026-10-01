@@ -89,8 +89,20 @@ P0 复验新增点位：走 `sub_8CAE90` 的弹框——宽度随内容变、中
 全局字形表 68B@0xAA1530（43 个字形名索引，double 宽度度量）。
 
 影响面未知：若某些界面（帮助/滚动公告/过场字幕？）走系统2，那部分中文仍乱码。
+**→ 实测收敛（2026-09-30，用户实机）**：游戏内可见界面中文**已全部正常**，未观察到走系统2 的乱码旁路。结合 `TextLayout_BuildLines` 仅 1 个（且落在未建界 SEH 块内的）caller，系统2 判为**度量/布局子系统**（43 个内建字形度量 + em/空格比例 + UAX-14 断行 + double 渲染度量，见 `Text_GetCharWidth`/`Text_MeasureWidth`/`TextLayout_ClassifyBreaks`），服务特定控件/装饰文本而非通用中文段落。**P3 风险据此基本关闭**：暂不为系统2 增设 hook；仅当某具体界面被实证走系统2 文本输出时，再针对其 `Text_*`/`TextWidget_*` 渲染层立项。要 100% 钉死「系统2 用在哪些界面」，需先修 0x5A6406 的 SEH 边界再上溯 BuildLines 的 caller 链。
 先决条件：定位「哪些 UI 用系统2」——建议从 `TextLayout_BuildLines@0x5A67A0` 的 xref 反查调用链，
 它同时调 `get_font@0x875BC0` 和 `t_text_window_ctor_rect@0x8859F0`（与系统1的衔接点）。
+
+**2026-09-30 系统2 逆工进展（已落 IDB）**：
+- ✅ **数据结构标定完成**：三张全局表 `g_t2_font_table`@0xAA1530（6 槽×43 字形×68B，7 个 atoi 度量，**非 double**）、
+  `g_t2_glyph_bitmaps`@0xACFBB0（字形存在位图）、`g_t2_glyph_break_next`@0xACFBE0（断行后继表）；字体对象 +0x46=字体槽、+0x120=等宽。
+- ✅ **`Font_*` 子系统落名/注释**：`Font_InitGlyphTable`/`Font_GetGlyphEntry`/`Font_SetGlyphNames`（原 sub_59FED0）/`Font_Init`/`Font_HasGlyph`/`Font_IsMonospace` 语义已实证；
+  `Font_LoadDLL`@0x88D500 的「DLL」为 v1 误名，tail 拆块 @0x88D562 未并回——**待修复边界后再定其真身**。
+- 🔎 **入口面收窄**：`TextLayout_BuildLines`@0x5A67A0 仅 1 个 caller@0x5A6406 → 系统2 触达 UI 很窄（缓解「影响面未知」），但需从 0x5A6406 继续上溯调用链确认最终落到哪些界面。
+- ✅ **布局管线部分确证（第2轮 2026-09-30，已注 IDB）**：`Text_GetCharWidth`/`Text_MeasureWidth`/`TextLayout_ClassifyBreaks`（UAX-14 分类器）/`Char_IsBreakCandidate` 命名确证；绘出系统2 文本对象字段图（+0x40 缓冲 / +0x118 字体槽 / +0xA4 可断位图 / +0xCC 候选位图 / +0x120 等宽）。
+- 🔎 入口链：`TextLayout_BuildLines`@0x5A67A0 唯一 caller@0x5A6406 在**未建界 SEH 块**（0x5A5DB2–0x5A6500），需先 `define_func` 修边界再上溯 UI（唯一 caller → 触达面窄，风险低于原估）。
+- ⬜ **未确证**：`TextLayout_ComplexLayout`@0x47F780/`LinearLayout`@0x482C90、`Text_BuildRenderItems`@0x4869C0/`Invalidate`@0x47C870、`TextWidget_Render/SetText/Draw`、`Render_Resize/GetSurface`、`Font_ProcessDLLData`@0x88DB60/`Font_BuildBitArrays`@0x88FDE0（大、has_type=false）待逆。
+- **是否需 Hook 的判定**：待上述入口链 + 布局管线清完，才能定「哪些界面中文走系统2 因而仍乱码」→ 决定 Hook 优先级（插件现仅覆盖系统1）。
 
 ---
 
@@ -141,10 +153,36 @@ P0 复验新增点位：走 `sub_8CAE90` 的弹框——宽度随内容变、中
 
 ---
 
+## P6 GL 直出字体绘制（FreeType + H4CN + H4GL）—— 远期，方案已出
+
+目标：H4GL 在 GL 层按**窗口输出分辨率**用 FreeType 光栅化并绘制文字，绕开"游戏内部低分辨率
+被放大"的糊化。详细设计与分阶段计划见 **`docs/GL_FONT_PLAN.md`**。
+
+- 结论：技术上可行；**清晰来自"在输出分辨率绘制"，光栅器（FreeType/MSDF/GDI）可替换**；
+  FreeType 体积远小于 CJK 的 MSDF 烘焙，且支持任意字体、无需离线管线。
+- 真正难点在 H4GL 侧：① `IDrawSurface7::Blt/Flip` 是空实现、只上传整帧纹理 → 文字顶层
+  overlay 会破坏世界文字的遮挡顺序（路线 A 限 UI 层 / 路线 B 逐绘制化）；② 系统2 未 hook →
+  清晰/模糊混排。
+- 首步（Phase 0）：H4GL 内加 FreeType，渲染固定测试串到窗口，与 GDI 对比——代价最小、可一票否决。
+- 前置：`docs/TODO.md` P3（系统2 hook）为 Phase 3 前提；H4CN 需新增 `[render].gl_text` 与
+  "文字显示列表"导出；advance 的"唯一真相"留在 H4CN 以防除零。
+
+---
+
 ## 标定侧待办（PROGRESS.md 原 §9，非插件代码工作）
 
-1. **basic_dialog 集群**（0x676000–0x678500，vftable@0x97CA98）：`set_font`(dbg 5F5CD7) 在
-   release 疑似被内联；连同 `add_ok_button`/`add_material` 一起逆。
+1. **basic_dialog 集群**（0x676000–0x678500，vftable@0x97CA98）：`set_font`(dbg 5F5CD7，map 独立 `f`
+   `?set_font@t_basic_dialog@@QAEXV?$t_cached_ptr@Vt_font@@@@@Z`) 在
+   release 疑似被内联；连同 `add_ok_button`/`add_material` 一起逆。**2026-09-30 map 复核**：set_font 传值
+   `t_cached_ptr<t_font>` 并 `assign`（其 inline 体见 §3.4），release 侧无独立可锚定实体证据；集群 43 个
+   `sub_*` 且相邻混排，   **不臆测命名**——待专项逆 t_basic_dialog vftable@0x97CA98 各槽 + 各具体 dialog ctor 的
+   字体赋值调用点，再落名（属 dialog 通用，非字体核心，优先级低）。
+   **2026-09-30 逆工尝试（受阻，已记入 IDB @0x97CA98 注释）**：set_font 在 map basic_dialog.obj
+   类方法序中夹于 `open(bool)@5f5c51` 与 `set_text@5f5d6e` 之间（~0x97B）；但 release 集群与 map 顺序/
+   大小因 /OPT:REF+COMDAT 混排**不可插值**——抽样反编译 `0x677090`(this+0xC4 清理)、`0x677160`(带 rect 的
+   paint 类) 语义均不符 set_font（应接收 by-value `cached_ptr<t_font>` 并 add_reference 替换成员），而
+   set_font 非虚亦不在 vftable。**下一步可行锚定**：反查 `get_font@0x875BC0` 的调用者，找「拿 cached_ptr →
+   call 某 0x67xxxx」的公共被调体（各具体 dialog ctor 共用），其目标即 set_font；需逐函数反编译整段集群。
 2. **button 虚槽落名**：is_contained=0x5A0A80、get_child=0x5A09A0、key_down=0x5A0C00、
    key_press=0x5A0DA0、left_down=0x5A0DD0、left_up=0x5A0EE0、right_up=0x5A0F50、
    double_click=0x5A0F80、mouse_leaving=0x5A0FE0、mouse_move=0x5A0F20、
