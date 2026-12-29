@@ -38,17 +38,19 @@ prefer — a plugin/ASI loader, manual injection, or otherwise.
 ## Configuration (optional)
 
 Drop an `H4CN.toml` next to the `.asi` (e.g. `plugins\H4CN.toml`) to choose
-the substitute font and cell size the game's bitmap fonts map to. Every
-setting is optional and defaults to the built-in behaviour (`LiSu`, nominal
-size + 4 px); a broken or unknown value only produces a line in
+the substitute font and cell size for each of the game's 21 bitmap-font
+resources. Every setting is optional and defaults to the built-in behaviour
+(`LiSu`, original font height + 4 px); a broken or unknown value only produces a line in
 `plugins\H4CN.log` and falls back to its default — never a crash.
 
 See [`H4CN.example.toml`](H4CN.example.toml) for the full annotated schema:
 `[general]` channel switches; a global `[render].supersample` glyph-AA factor
 and `[render].ascii_original` (keep printable ASCII on the original .fon
-bitmaps); `[fonts]` defaults; and per-size `[fonts.<size>]
-face/size/bias/supersample/ascii_original` overrides keyed by the game's nominal
-font size (the `H4CN.log` lists the sizes it actually observed each run).
+bitmaps); `[fonts]` defaults; and per-resource `[fonts.b<baseline>-h<height>-u<unknown>]`
+face/size/bias/supersample/ascii_original overrides. `H4CN.log` prints the key of
+each resource it resolves, ready to copy into the file. The old numeric
+`[fonts.<baseline>]` keys remain readable but cannot tell apart resources that
+share a baseline.
 
 ## Compatibility and known limitations
 

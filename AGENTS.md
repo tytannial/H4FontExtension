@@ -3,7 +3,7 @@
 Win32 **x86** DLL built as `H4CN.asi`: an ASI plugin that inline-hooks 7 font functions in HoMM IV
 `heroes4.exe` (2003 Complete) so text renders / measures / wraps GBK-aware and Chinese displays. It
 also carries the four `Heroes4GL` mod exports, so the same binary drops in as `mods\H4CN.mod`.
-No tests, no CI, no package manager — a clean build is the only automated signal.
+Host tests run with `-Test`; there is no CI or package manager.
 
 Sources are Google C++ style (`.cc`/`.h`, `clang-format --style=file`, 80 columns, `kCamelCase`
 constants, `PascalCase` functions, `snake_case` variables).
@@ -14,9 +14,9 @@ constants, `PascalCase` functions, `snake_case` variables).
 | `game_addrs.h` | every absolute address + each hook's expected prologue and length |
 | `inline_hook.*` | prologue check, patch, trampoline, restore on detach (all 7 pass `orig=nullptr`) |
 | `diagnostics.*` | `OutputDebugStringA` + `plugins\H4CN.log`; startup summary logged every run; opt-in `[general].perf_log` self-timing slots (one summary line per 2048 calls per hook) |
-| `config.*` | H4CN.toml (`toml++`): channel switches + `[render]` (backend, supersample, ascii_original, boldness; all per-size overridable) + per-`t_font::size` face/cell overrides |
-| `render_backend.h` / `raster_gdi.cc` / `raster_dwrite.cc` | the `Rasterizer` seam: `FontContext` owns caches + the engine-independent post-processing (box downsample → boldness → 4-bit quantise → baked shadow → ink box); a backend turns a code into metrics + a supersampled 0..255 coverage grid. GDI = v3.1.0 TextOut/DIB; DirectWrite = `IDWriteBitmapRenderTarget1` grayscale glyph runs (premultiplied alpha channel is the coverage). Chosen per game size via `[render].backend`. |
-| `font_cache.*` | `FontContext` per (face, size, supersample, boldness, backend), advance + pixel caches, game-size→context memo (lock-free fast path), per-context recursive lock |
+| `config.*` / `font_profile.*` | H4CN.toml (`toml++`): channel switches + `[render]` (backend, supersample, ascii_original, boldness; all per-font overridable) + per-profile face/cell overrides. A profile is `b<base_line>-h<original height>-u<unknown_10>`. |
+| `render_backend.h` / `raster_gdi.cc` / `raster_dwrite.cc` | the `Rasterizer` seam: `FontContext` owns caches + the engine-independent post-processing (box downsample → boldness → 4-bit quantise → baked shadow → ink box); a backend turns a code into metrics + a supersampled 0..255 coverage grid. GDI = v3.1.0 TextOut/DIB; DirectWrite = `IDWriteBitmapRenderTarget1` grayscale glyph runs (premultiplied alpha channel is the coverage). Chosen per font profile via `[render].backend`. |
+| `font_cache.*` | `FontContext` per (face, rendered size, supersample, boldness, backend), advance + pixel caches, profile→context memo (lock-free fast path after the profile lookup), per-context recursive lock; records each font's original height before `PatchFontMetrics` overwrites it |
 | `blit.*` | `GlyphRouter` (original-bitmap vs GDI per char, the shared `Advancer`) + 4-bit alpha → RGB565 blend + `DrawLine` |
 | `wrap.*` | line breaking (`WrapText`) via the `Advancer` interface, no game memory — unit-tested |
 | `hooks.*` / `main.cc` | the 7 hooks; one-shot `Initialize()` from `DllMain` + the `zk` export, restore on detach, and the four `Heroes4GL` mod-export stubs |
@@ -58,7 +58,8 @@ Sound System MP3 decoder (loaded by `Mss32.dll`). The `.asi` suffix in CMakeList
 scan pattern, nothing to do with `Mp3dec.asi`. Check: multi-size UI on one screen, combat labels
 (draw_to_rect), mission briefing / story text (wrap), scrollable text windows, popups, mixed CN+EN
 text, number abbreviations. Proof-of-life: `plugins\H4CN.log` gets one summary line per run
-(`7/7 font hooks installed`) plus `game size NN -> '<face>' cell K px ssN boldX` per created context.
+(`7/7 font hooks installed`) plus `font profile bB-hH-uU (...) -> '<face>' cell K px ssN boldX`
+per resolved profile.
 Optionally place `H4CN.toml` (schema: `H4CN.example.toml`) in `plugins\` — face/cell overrides and
 channel switches; a broken file must only log and fall back to defaults.
 
@@ -87,7 +88,7 @@ channel switches; a broken file must only log and fall back to defaults.
   `GetGlyph` is the only path that runs GDI text output. Re-unifying them re-introduces the bug this
   split was made to fix.
 - `GlyphRouter` (`blit.*`) is the single per-character decision of **original-bitmap vs GDI**. When
-  `[render].ascii_original` (default true; per-size overridable) is on, printable ASCII 0x20–0x7E
+  `[render].ascii_original` (default true; per-font overridable) is on, printable ASCII 0x20–0x7E
   that the live `t_font` actually contains is drawn straight through the game's own
   `t_font_bitmap::draw_to @0x71B820` (intact — it is *not* one of the seven hooks), a pixel-identical
   stock blit; the substitute faces are Chinese fonts whose Latin glyphs are the weak point. The range
@@ -96,13 +97,12 @@ channel switches; a broken file must only log and fall back to defaults.
   The router is BOTH the `Advancer` the width/column/wrap/height hooks measure with AND what
   `DrawLine` draws with, and the kept-glyph advance (`margin_left+width+margin_right`, no first/last
   trim) is identical in both, so wrapping can never drift from layout (see the divide-by-zero rule
-  above). Routing is per game size only (`Config::AsciiOriginal`); it never enters the
-  `(face, size, supersample, boldness, backend)` context key, and does not affect GBK or supersample of
+  above). Routing is per font profile only (`Config::AsciiOriginal`); it never enters the
+  `(face, rendered size, supersample, boldness, backend)` context key, and does not affect GBK or supersample of
   GDI glyphs.
 - One `FontContext` **per (face, rendered size, supersample, boldness, backend)**. The game mixes a
-  dozen-plus sizes
-  (`t_font::size` observed: 8/10/12/13/15/18/20/21/23/25/26/28 so far, see docs/PROGRESS.md §4.2).
-  A single
+  dozen-plus font profiles (21 resources: Prose Antique 10..36, Script 14..20, Small Fonts 5..7),
+  and two profiles that render identically may still share a context. A single
   global font + cache keyed by code only is the old design: it destroyed and rebuilt the font and
   emptied the whole cache on every size change.
 - Never write into a buffer the game owns. `Line` is a `{ptr, len}` range; the old code temporarily
@@ -111,22 +111,27 @@ channel switches; a broken file must only log and fall back to defaults.
   built with the game's own helpers (`0x5ABC70` clear, `0x440F50` insert, `0x401D30` assign,
   `0x401CE0` `_Tidy` — `_Tidy(&s, 0)` is the default-constructor idiom). Never hand a modern MSVC
   `std::string`/`vector` to game memory.
-- A game font's identity *for this plugin* is `t_font::size` (+0x04, the only read-only metric, read
-  from the `.fon` header): `Config::Resolve` keys H4CN.toml's `[fonts.<size>]` by it to pick the
-  substitute face and GDI cell height (default = size + `default_bias` **4**). Do NOT confuse it with
-  the `get_font@0x875BC0` *request* sizes that binary-search `g_fonts` — different numbering,
-  see docs/PROGRESS.md §4.2.
-  `PatchFontMetrics` then writes the *measured* `TEXTMETRIC.tmHeight` into `font->line_height`
-  (+0x0C) on every hook entry so unhooked paths (`t_text_window_paint`, `t_text_window_update_layout`)
-  use the same line height we draw with — gated by `[general].patch_line_height`. `line_height` is
-  destroyed on the first hook call, so never derive the render size from it.
+- A game font's identity *for this plugin* is the resource triple
+  `(t_font+0x04 m_base_line, t_font+0x0C original m_height, t_font+0x10 unknown_10)`. The baseline is
+  **not** a size and is not unique; Script.18 and Prose Antique 18 even share baseline 13 and height
+  18, differing only in unknown_10. `font_profile.*` keys H4CN.toml's
+  `[fonts.b<base>-h<height>-u<unknown_10>]` by it. Legacy numeric `[fonts.<baseline>]` keys still
+  work and select every resource with that baseline, but the profile mapping takes priority. New
+  profiles default the GDI cell to the original height + `default_bias` **4**; a legacy numeric
+  mapping keeps its old baseline-relative bias. Do NOT confuse any of these with the
+  `get_font@0x875BC0` *request* sizes that binary-search `g_fonts`.
+  `PatchFontMetrics` writes the *measured* rasteriser line height into `font->line_height` (+0x0C)
+  on every hook entry so unhooked paths (`t_text_window_paint`, `t_text_window_update_layout`)
+  use the same line height we draw with — gated by `[general].patch_line_height`. The original
+  `m_height` is captured once, before that first write, in the per-font registry in `font_cache.cc`;
+  do not reconstruct it from the patched field or key a cache by baseline alone.
 - Glyph pixels are 1 byte per pixel: high nibble = foreground coverage, low nibble = a baked 1px
   down-right shadow, which is what the blitter's two blend passes consume. The ink bounding box is
   computed *after* the shadow is baked, and `BlitGlyph` visits only that box. RGB565 masks are read
   live from game globals `0xAAF0D8..0xAAF104` (falling back to the calibrated constants when unset).
 - Glyph rendering is GDI into a DIB section whose `bits` pointer is read directly (no `GetDIBits`);
   `ANTIALIASED_QUALITY`, and `GB2312_CHARSET` only for the default face. The DIB and a second HFONT are
-  sized for the size's resolved supersample (`[fonts.<size>].supersample`, else global
+  sized for the profile's resolved supersample (`[fonts.bB-hH-uU].supersample`, else global
   `[render].supersample`, default 2 on this branch): the glyph is drawn at N× and each N×N
   box of per-sub-pixel coverage is averaged back to the 1× cell before it is quantised to the nibble,
   which recovers sub-pixel stroke positioning GDI cannot express on its own grid; `1` is the identity
@@ -136,7 +141,7 @@ channel switches; a broken file must only log and fall back to defaults.
   max-dilation (+1 px each), the fraction blends toward one more, and only existing ink is spread so
   the background never greys. It is off by default and affects only GDI glyphs, not the original-.fon
   ASCII. The face and cell height come
-  from H4CN.toml (`fallback_face` default `LiSu`, per-size `[fonts.<size>]` overrides). GBK bytes are
+  from H4CN.toml (`fallback_face` default `LiSu`, per-profile `[fonts.bB-hH-uU]` overrides). GBK bytes are
   converted with codepage 936 explicitly, so rendering does not depend on the system ANSI codepage.
 - H4CN.toml is read **lazily on the first hooked call** (`EnsureConfigLoaded` in `config.cc`),
   never in `DllMain`, and a parse/type error degrades to defaults + one log line — never a crash. Only

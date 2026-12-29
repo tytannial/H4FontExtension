@@ -1,6 +1,6 @@
 // H4CN.toml - the player-facing configuration, read from the .asi's own
-// directory. Everything has a default that reproduces the pre-config build
-// exactly, except the two look changes under evaluation on this branch:
+// directory. Every setting has a built-in default: the two look changes under
+// evaluation on this branch are
 // [render].supersample (default 2; set 1 - or a per-font override - for the
 // v3.1.0 rasterisation) and [render].ascii_original (default true; set false -
 // or a per-font override - to draw printable ASCII with the GDI substitute like
