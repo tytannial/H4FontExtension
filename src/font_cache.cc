@@ -124,8 +124,8 @@ IdentifiedFont IdentifyFont(const game::Font& font) {
 
   const int height =
       font.line_height > 0 ? font.line_height : kFallbackFontHeight;
-  const FontProfile profile{font.base_line, height, font.first_char,
-                            font.glyph_count};
+  const FontProfile profile{font.base_line, height, font.unknown_10,
+                            font.first_char, font.glyph_count};
   if (g_profiles == nullptr) return {profile, -1};
 
   // A pointer can only be reused after the cached font died; a changed
@@ -408,14 +408,14 @@ FontContext* GetFontContext(const game::Font& font) {
 
   // One line per profile, even when another profile shares the same context:
   // a player can read the observed resource-to-face table out of H4CN.log and
-  // copy the [fonts.b<base>-h<height>] keys (and raster knobs) from it.
-  char message[288];
+  // copy the [fonts.b<base>-h<height>-u<unknown>] keys (and raster knobs).
+  char message[320];
   sprintf_s(message,
-            "font profile %s (base %d height %d) -> '%s' cell %d px ss%d "
-            "bold%.2f backend=%s",
+            "font profile %s (base %d height %d unknown %d) -> '%s' cell %d px "
+            "ss%d bold%.2f backend=%s",
             FontProfileKey(profile).c_str(), profile.base_line, profile.height,
-            face.c_str(), render_size, supersample, boldness,
-            BackendName(backend));
+            profile.unknown_10, face.c_str(), render_size, supersample,
+            boldness, BackendName(backend));
   DiagLog(message);
 
   std::lock_guard<std::mutex> lock(g_mutex);

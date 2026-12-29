@@ -341,7 +341,7 @@ Config ParseConfig(const std::string& toml_text,
       } else {
         Add(problems, "config: [fonts] key '" + std::string(name) +
                           "' is not a font profile (expected e.g. "
-                          "[fonts.b15-h20])");
+                          "[fonts.b15-h20-u22])");
         continue;
       }
       const toml::table* m = value.as_table();

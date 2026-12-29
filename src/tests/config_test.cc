@@ -195,24 +195,39 @@ void TestFontProfileKey() {
   h4cn::FontProfile profile;
   profile.base_line = 12;
   profile.height = 18;
+  profile.unknown_10 = 20;
   profile.first_char = 0x1F;
   profile.glyph_count = 225;
-  CHECK(h4cn::FontProfileKey(profile) == "b12-h18");
+  CHECK(h4cn::FontProfileKey(profile) == "b12-h18-u20");
 
   h4cn::FontProfile parsed;
-  CHECK(h4cn::ParseFontProfileKey("b12-h18", &parsed));
+  CHECK(h4cn::ParseFontProfileKey("b12-h18-u20", &parsed));
   CHECK(parsed.base_line == 12 && parsed.height == 18);
+  CHECK(parsed.unknown_10 == 20);
   CHECK(parsed.first_char == 0 && parsed.glyph_count == 0);
-  CHECK(h4cn::ParseFontProfileKey("b0-h16", &parsed));
-  CHECK(parsed.base_line == 0 && parsed.height == 16);
+  CHECK(h4cn::ParseFontProfileKey("b0-h16-u0", &parsed));
+  CHECK(parsed.base_line == 0 && parsed.height == 16 && parsed.unknown_10 == 0);
 
-  CHECK(!h4cn::ParseFontProfileKey("b12-h0", &parsed));
-  CHECK(!h4cn::ParseFontProfileKey("b12-h256", &parsed));
-  CHECK(!h4cn::ParseFontProfileKey("b12-h18x", &parsed));
-  CHECK(!h4cn::ParseFontProfileKey("12-h18", &parsed));
-  CHECK(!h4cn::ParseFontProfileKey("b12", &parsed));
-  CHECK(!h4cn::ParseFontProfileKey("b012-h18", &parsed));
-  CHECK(!h4cn::ParseFontProfileKey("b12-h018", &parsed));
+  // Two real resources share baseline 13 and height 18; only unknown_10 tells
+  // Script 18 (19) apart from Prose Antique 18 (20).
+  h4cn::FontProfile prose;
+  prose.base_line = 13;
+  prose.height = 18;
+  prose.unknown_10 = 20;
+  h4cn::FontProfile script = prose;
+  script.unknown_10 = 19;
+  CHECK(h4cn::FontProfileKey(prose) != h4cn::FontProfileKey(script));
+  CHECK(h4cn::FontProfileKey(script) == "b13-h18-u19");
+
+  CHECK(!h4cn::ParseFontProfileKey("b12-h0-u0", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h256-u0", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h18-u256", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h18-u20x", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("12-h18-u20", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h18", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b012-h18-u20", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h018-u20", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h18-u020", &parsed));
 }
 
 void TestProfileMapping() {
@@ -221,8 +236,8 @@ void TestProfileMapping() {
   const h4cn::Config cfg = h4cn::ParseConfig(
       "[fonts]\ndefault_bias = 4\n"
       "[fonts.12]\nface = \"Legacy\"\nbias = 9\n"
-      "[fonts.b12-h16]\nface = \"Prose\"\nsize = 22\nsupersample = 1\n"
-      "[fonts.b12-h18]\nface = \"Script\"\nbias = 2\n",
+      "[fonts.b12-h16-u0]\nface = \"Prose\"\nsize = 22\nsupersample = 1\n"
+      "[fonts.b12-h18-u0]\nface = \"Script\"\nbias = 2\n",
       nullptr);
 
   std::string face;

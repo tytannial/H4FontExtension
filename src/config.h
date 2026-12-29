@@ -33,13 +33,14 @@
 //   fallback_face = "LiSu"
 //   default_bias  = 4          # GDI cell = resource height + bias
 //
-//   [fonts.b15-h20]            # per resource profile: baseline 15, original
-//   face = "SimHei"            # height 20 (Prose Antique 20). The old numeric
+//   [fonts.b15-h20-u22]        # baseline 15, original height 20, unknown 22
+//   face = "SimHei"            # (Prose Antique 20). The old numeric
 //   size = 20                  # [fonts.15] form is still read, but selects by
 //   bias = 6                   # baseline and can hit several resources; prefer
 //   supersample = 1            # the profile key. Each key overrides the
-//   global. ascii_original = false boldness = 0.5 backend = "gdi"            #
-//   this profile's rasteriser
+//   ascii_original = false     # corresponding global setting.
+//   boldness = 0.5
+//   backend = "gdi"            # this profile's rasteriser
 #ifndef H4CN_CONFIG_H_
 #define H4CN_CONFIG_H_
 
@@ -116,8 +117,8 @@ struct Config {
   std::string fallback_face = "LiSu";
   int default_bias = 4;
 
-  // [fonts.b<base>-h<height>] keyed by the stable font profile. A matching
-  // profile mapping replaces a legacy numeric mapping completely.
+  // [fonts.b<base>-h<height>-u<unknown_10>] keyed by the stable font profile.
+  // A matching profile mapping replaces a legacy numeric mapping completely.
   std::map<std::string, FontMapping> per_profile;
 
   // Legacy [fonts.<base_line>] mappings. Kept so existing H4CN.toml files keep
