@@ -1,8 +1,9 @@
 # AGENTS.md
 
-Win32 **x86** DLL built as `H4CN.asi`: an ASI plugin that inline-hooks 7 font functions in HoMM IV
-`heroes4.exe` (2003 Complete) so text renders / measures / wraps GBK-aware and Chinese displays. It
-also carries the four `Heroes4GL` mod exports, so the same binary drops in as `mods\H4CN.mod`.
+Win32 **x86** DLL built as `H4CN.asi`: an ASI plugin that inline-hooks 7 font functions and the
+window procedure in HoMM IV `heroes4.exe` (2003 Complete) so text renders / measures / wraps
+GBK-aware, Chinese displays, and edit boxes accept keyboard/IME text. It also carries the four
+`Heroes4GL` mod exports, so the same binary drops in as `mods\H4CN.mod`.
 Host tests run with `-Test`; there is no CI or package manager.
 
 Sources are Google C++ style (`.cc`/`.h`, `clang-format --style=file`, 80 columns, `kCamelCase`
@@ -12,20 +13,22 @@ constants, `PascalCase` functions, `snake_case` variables).
 |---|---|
 | `game_types.h` | game structs, `static_assert`-locked layouts |
 | `game_addrs.h` | every absolute address + each hook's expected prologue and length |
-| `inline_hook.*` | prologue check, patch, trampoline, restore on detach (all 7 pass `orig=nullptr`) |
+| `inline_hook.*` | prologue check, patch, trampoline, restore on detach (the 7 font hooks fully replace, so they pass `orig=nullptr`; the window-procedure hook keeps a trampoline) |
 | `diagnostics.*` | `OutputDebugStringA` + `plugins\H4CN.log`; startup summary logged every run; opt-in `[general].perf_log` self-timing slots (one summary line per 2048 calls per hook) |
 | `config.*` / `font_profile.*` | H4CN.toml (`toml++`): channel switches + `[render]` (backend, supersample, ascii_original, boldness; all per-font overridable) + per-profile face/cell overrides. A profile is `b<base_line>-h<original height>-u<unknown_10>`. |
 | `render_backend.h` / `raster_gdi.cc` / `raster_dwrite.cc` | the `Rasterizer` seam: `FontContext` owns caches + the engine-independent post-processing (box downsample → boldness → 4-bit quantise → baked shadow → ink box); a backend turns a code into metrics + a supersampled 0..255 coverage grid. GDI = v3.1.0 TextOut/DIB; DirectWrite = `IDWriteBitmapRenderTarget1` grayscale glyph runs (premultiplied alpha channel is the coverage). Chosen per font profile via `[render].backend`. |
 | `font_cache.*` | `FontContext` per (face, rendered size, supersample, boldness, backend), advance + pixel caches, profile→context memo (lock-free fast path after the profile lookup), per-context recursive lock; records each font's original height before `PatchFontMetrics` overwrites it |
 | `blit.*` | `GlyphRouter` (original-bitmap vs GDI per char, the shared `Advancer`) + 4-bit alpha → RGB565 blend + `DrawLine` |
 | `wrap.*` | line breaking (`WrapText`) via the `Advancer` interface, no game memory — unit-tested |
-| `hooks.*` / `main.cc` | the 7 hooks; one-shot `Initialize()` from `DllMain` + the `zk` export, restore on detach, and the four `Heroes4GL` mod-export stubs |
+| `text_edit_model.*` | pure GBK-aware insert/backspace/delete/caret-boundary model — unit-tested |
+| `text_input.*` | the window-procedure hook: routes printable `WM_CHAR` and `WM_IME_*` results into the focused `t_text_edit_window`, keeps at least one editable row when the substitute line height exceeds the box, invokes the change handler, and makes Backspace/Left/Right/Delete character-aware |
+| `hooks.*` / `main.cc` | the 7 font hooks + `InstallTextInputHook()`; one-shot `Initialize()` from `DllMain` + the `zk` export, restore on detach, and the four `Heroes4GL` mod-export stubs |
 
 ## Build
 
 ```powershell
 ./build.ps1 -Config Debug            # or -Config Release, -DeployDir '<game dir>\plugins', -Clean
-./build.ps1 -Config Debug -Test      # additionally builds + runs the WrapText/Config host tests (ctest)
+./build.ps1 -Config Debug -Test      # additionally builds + runs the WrapText/Config/text-edit host tests (ctest)
 ```
 
 `-DeployDir` copies `H4CN.asi` into the ASI loader's `plugins\`; `-ModDir '<game dir>\mods'` copies
@@ -58,8 +61,8 @@ Sound System MP3 decoder (loaded by `Mss32.dll`). The `.asi` suffix in CMakeList
 scan pattern, nothing to do with `Mp3dec.asi`. Check: multi-size UI on one screen, combat labels
 (draw_to_rect), mission briefing / story text (wrap), scrollable text windows, popups, mixed CN+EN
 text, number abbreviations. Proof-of-life: `plugins\H4CN.log` gets one summary line per run
-(`7/7 font hooks installed`) plus `font profile bB-hH-uU (...) -> '<face>' cell K px ssN boldX`
-per resolved profile.
+(`7/7 font hooks installed`), `text input hook installed (keyboard + IME)`, and
+`font profile bB-hH-uU (...) -> '<face>' cell K px ssN boldX` per resolved profile.
 Optionally place `H4CN.toml` (schema: `H4CN.example.toml`) in `plugins\` — face/cell overrides and
 channel switches; a broken file must only log and fall back to defaults.
 
@@ -125,6 +128,14 @@ channel switches; a broken file must only log and fall back to defaults.
   use the same line height we draw with — gated by `[general].patch_line_height`. The original
   `m_height` is captured once, before that first write, in the per-font registry in `font_cache.cc`;
   do not reconstruct it from the patched field or key a cache by baseline alone.
+- Keyboard/IME input is owned by the window-procedure hook in `text_input.cc`. Do not route
+  printable `WM_CHAR` or `WM_IME_COMPOSITION` results back to the stock `key_press`: its signed
+  `char` parameter rejects GBK bytes >= 0x80 and its row check rolls every character back when
+  `m_max_rows` is 0. The hook writes the focused `t_text_edit_window` through the game's own VC6
+  string helpers and `set_text`, calls its change handler, and clips `m_max_rows` to at least 1.
+  The window-procedure hook needs its trampoline; all other messages must reach the original
+  `window_handler` unchanged. `t_text_edit_window` field offsets are IDB-calibrated and fake
+  windows are rejected by vtable check before any field is touched.
 - Glyph pixels are 1 byte per pixel: high nibble = foreground coverage, low nibble = a baked 1px
   down-right shadow, which is what the blitter's two blend passes consume. The ink bounding box is
   computed *after* the shadow is baked, and `BlitGlyph` visits only that box. RGB565 masks are read
@@ -146,8 +157,9 @@ channel switches; a broken file must only log and fall back to defaults.
 - H4CN.toml is read **lazily on the first hooked call** (`EnsureConfigLoaded` in `config.cc`),
   never in `DllMain`, and a parse/type error degrades to defaults + one log line — never a crash. Only
   `config.cc` includes the single-header `deps/toml.hpp` (one TU).
-- Links `gdi32`, `kernel32`, `user32` and `dwrite` (`user32` for `GetDC`/`ReleaseDC`, `dwrite` for the
-  DirectWrite rasteriser selected by `[render].backend`). Installation happens in
+- Links `gdi32`, `imm32`, `kernel32`, `user32` and `dwrite` (`user32` for `GetDC`/`ReleaseDC`,
+  `imm32` for the IME composition result, `dwrite` for the DirectWrite rasteriser selected by
+  `[render].backend`). Installation happens in
   an `InitOnceExecuteOnce`-guarded `Initialize()` run exactly once from `DllMain(DLL_PROCESS_ATTACH)`
   or from the `zk` export — a no-arg, no-return `extern "C"` dllexport for other injection tools
   (`GetProcAddress("zk")` after a manual map; once DllMain already ran it is a no-op, and `zk`

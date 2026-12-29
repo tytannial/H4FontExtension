@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(H4CN VERSION 3.2.0 LANGUAGES CXX)
+project(H4CN VERSION 3.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,10 @@ add_library(H4CN SHARED
     raster_gdi.cc
     raster_util.h
     render_backend.h
+    text_edit_model.cc
+    text_edit_model.h
+    text_input.cc
+    text_input.h
     wrap.cc
     wrap.h
 )
@@ -81,6 +85,7 @@ endif()
 target_link_libraries(H4CN PRIVATE
     dwrite
     gdi32
+    imm32
     kernel32
     user32
 )
@@ -132,6 +137,21 @@ if(H4CN_BUILD_TESTS)
         target_compile_options(config_tests PRIVATE /W4 /permissive- /utf-8)
     endif()
     add_test(NAME config_tests COMMAND config_tests)
+
+    add_executable(text_edit_tests
+        tests/text_edit_test.cc
+        text_edit_model.cc
+        wrap.cc
+        wrap.h
+    )
+    target_compile_definitions(text_edit_tests PRIVATE
+        NOMINMAX
+        WIN32_LEAN_AND_MEAN
+    )
+    if(MSVC)
+        target_compile_options(text_edit_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME text_edit_tests COMMAND text_edit_tests)
 endif()
 
 # Optional: copy the plugin into the ASI loader's scan folder after every build.

@@ -17,6 +17,7 @@
 #include "font_cache.h"
 #include "hooks.h"
 #include "inline_hook.h"
+#include "text_input.h"
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
   switch (reason) {
@@ -25,6 +26,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
       h4cn::InitDiagnostics(module);
       h4cn::InitFontCache();
       h4cn::InstallHooks();
+      h4cn::InstallTextInputHook();
       break;
     case DLL_PROCESS_DETACH:
       // Restore the patched prologues before this module's pages go away, then

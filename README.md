@@ -25,6 +25,7 @@ text — with no modification of the game files.
 - Mission briefings, story text, and tooltips that wrap by character, not by byte
 - Mixed Chinese + English text laid out side by side, correctly
 - Combat labels, scrollable text windows, and popups
+- Editable text boxes accept keyboard input and committed Chinese/IME text
 - Crisp anti-aliased glyphs with proper spacing and line height
 - A safety check on startup: if your `heroes4.exe` is not the supported build,
   the plugin steps aside and the game runs vanilla instead of misbehaving

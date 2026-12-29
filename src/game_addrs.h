@@ -64,6 +64,14 @@ inline constexpr HookTarget kFontDrawToRect{
 inline constexpr HookTarget kFontGetWrappedHeight{
     0x71C900, 7, {0x6A, 0xFF, 0x68, 0xD8, 0x60, 0x94, 0x00}};
 
+// --- text input --------------------------------------------------------------
+// heroes4.exe's ANSI window procedure, window_handler @0x8D14E0. Its SEH
+// prologue is push -1 (2 bytes) + push handler (5 bytes); the trampoline needs
+// both to reach the untouched `mov eax, fs:0`. We intercept keyboard/IME
+// messages before the game turns them into signed single-byte key_press calls.
+inline constexpr HookTarget kWindowHandler{
+    0x8D14E0, 7, {0x6A, 0xFF, 0x68, 0x2D, 0xDF, 0x96, 0x00}};
+
 // --- VC6 STL helpers instantiated inside the exe ----------------------------
 // Used to rebuild a t_string_vector the way the game itself does, instead of
 // hand-rolling the refcounted-string ABI.
@@ -80,6 +88,20 @@ inline constexpr uint32_t kAddrStrTidy = 0x401CE0;       // string::_Tidy(bool)
 // glyphs straight through it for a pixel-identical stock blit. __thiscall with
 // the t_font_bitmap* in ECX.
 inline constexpr uint32_t kAddrFontBlitGlyph = 0x71B820;
+
+// t_window::get_keyboard_focus() @0x721120; returns the focused window or, if
+// none, the modal window. __cdecl, no arguments.
+inline constexpr uint32_t kAddrGetKeyboardFocus = 0x721120;
+
+// t_text_window::set_text(std::string const&) @0x886830.
+inline constexpr uint32_t kAddrTextWindowSetText = 0x886830;
+
+// t_text_edit_window::position_caret() @0x885780.
+inline constexpr uint32_t kAddrTextEditPositionCaret = 0x885780;
+
+// t_text_edit_window's vtable, used to make sure the focused window is an
+// editable base text window before touching its fields.
+inline constexpr uint32_t kTextEditWindowVtable = 0x9959AC;
 
 // --- RGB565 blend masks -----------------------------------------------------
 // Initialised by the game before the first draw. Read at blit time so the
