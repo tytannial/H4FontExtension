@@ -50,8 +50,8 @@ struct FontBitmap {
   uint32_t pad28;        // +0x28
 };
 
-// t_font (28 bytes). `size`, `first_char`, `line_height`, `unk10` and
-// `glyph_count` are each read as one byte from the .fon resource by
+// t_font (28 bytes). `base_line`, `first_char`, `line_height`, `unknown_10`
+// and `glyph_count` are each read as one byte from the .fnt resource by
 // t_font::read @0x71BEE0, so glyph_count can never exceed 255: the stock glyph
 // tables have no room for GBK, which is why this plugin exists.
 //
@@ -60,14 +60,16 @@ struct FontBitmap {
 // all of 0x20-0x7E). We never modify it; "keep original ASCII" blits straight
 // from it via t_font_bitmap::draw_to @0x71B820.
 //
-// `size` is the only field the plugin treats as read-only; `line_height` is
-// rewritten on every hook entry (see font_cache.h PatchFontMetrics).
+// `base_line` is the number of rows above the baseline, not a font size, and
+// is not unique across the 21 resources. `line_height` is the resource's real
+// cell height, but the plugin rewrites it on every hook entry (see
+// font_cache.h PatchFontMetrics), so it must be recorded before that write.
 struct Font {
-  uint32_t res_id;      // +0x00
-  int32_t size;         // +0x04 nominal pixel size
+  uint32_t vtable;      // +0x00 virtual destructor table
+  int32_t base_line;    // +0x04 rows above the baseline
   int32_t first_char;   // +0x08
   int32_t line_height;  // +0x0C line advance used by every layout path
-  int32_t unk10;        // +0x10
+  int32_t unknown_10;   // +0x10 never read by the game
   int32_t glyph_count;  // +0x14
   FontBitmap* glyphs;   // +0x18 t_font_bitmap[glyph_count]
 };
@@ -95,12 +97,17 @@ static_assert(sizeof(FontBitmap) == 44, "t_font_bitmap layout drifted");
 static_assert(sizeof(Font) == 28, "t_font layout drifted");
 static_assert(offsetof(FontBitmap, bits) == 0x10, "bits must stay at +0x10");
 static_assert(offsetof(FontBitmap, width) == 0x04, "width must stay at +0x04");
+static_assert(offsetof(Font, base_line) == 0x04,
+              "base_line must stay at +0x04");
+static_assert(offsetof(Font, first_char) == 0x08,
+              "first_char must stay at +0x08");
 static_assert(offsetof(Font, line_height) == 0x0C,
               "line_height must stay at +0x0C");
+static_assert(offsetof(Font, glyph_count) == 0x14,
+              "glyph_count must stay at +0x14");
+static_assert(offsetof(Font, glyphs) == 0x18, "glyphs must stay at +0x18");
 static_assert(sizeof(Vc6String) == 16, "VC6 std::string layout drifted");
 static_assert(sizeof(StringVector) == 16, "VC6 std::vector layout drifted");
-static_assert(offsetof(Font, line_height) == 0x0C,
-              "line_height must stay at +0x0C");
 static_assert(offsetof(Bitmap, buffer) == 0x10, "buffer must stay at +0x10");
 static_assert(offsetof(Vc6String, ptr) == 0x04, "_Ptr must stay at +0x04");
 static_assert(offsetof(StringVector, begin) == 0x04,

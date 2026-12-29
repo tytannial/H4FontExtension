@@ -319,7 +319,9 @@ const Glyph* FontContext::GetGlyphLocked(uint32_t code) {
 }
 
 FontContext* GetFontContext(const game::Font& font) {
-  const int game_size = font.size > 0 ? font.size : kFallbackFontSize;
+  // Still keyed by the old misnamed field for this step; the profile model
+  // replaces it next.
+  const int game_size = font.base_line > 0 ? font.base_line : kFallbackFontSize;
 
   // Hot path: a previously resolved size returns straight from the memo, no
   // config re-read, no string/tuple, no lock. Only an acquire load + bounds
@@ -393,7 +395,7 @@ bool KeepOriginalAscii(const game::Font& font) {
   // GetFontContext, so the routing decision can never disagree with the
   // substitute face/cell already chosen for this size.
   EnsureConfigLoaded();
-  const int game_size = font.size > 0 ? font.size : kFallbackFontSize;
+  const int game_size = font.base_line > 0 ? font.base_line : kFallbackFontSize;
   return GetConfig().AsciiOriginal(game_size);
 }
 

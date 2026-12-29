@@ -42,7 +42,7 @@ struct Glyph {
 };
 
 // Rasteriser state for one (face, cell height) pair chosen from H4CN.toml. The
-// game mixes a dozen-plus distinct t_font::size values on one screen (see
+// game mixes a dozen-plus distinct t_font resources on one screen (see
 // docs/PROGRESS.md §4.2), so a context per pair avoids destroying the font and
 // throwing the glyph cache away on every switch.
 class FontContext : public Advancer {
