@@ -31,7 +31,7 @@
 //
 //   [fonts]                    # defaults for every game font resource
 //   fallback_face = "LiSu"
-//   default_bias  = 4          # GDI cell = resource height + bias
+//   default_bias  = 0          # GDI cell = resource height + bias
 //
 //   [fonts.b15-h20-u22]        # baseline 15, original height 20, unknown 22
 //   face = "SimHei"            # (Prose Antique 20). The old numeric
@@ -116,7 +116,7 @@ struct Config {
 
   // [fonts] defaults
   std::string fallback_face = "LiSu";
-  int default_bias = 4;
+  int default_bias = 0;
 
   // [fonts.b<base>-h<height>-u<unknown_10>] keyed by the stable font profile.
   // A matching profile mapping replaces a legacy numeric mapping completely.

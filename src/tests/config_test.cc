@@ -50,7 +50,7 @@ void TestEmptyTextKeepsDefaults() {
   CHECK(cfg.patch_line_height);
   CHECK(!cfg.perf_log);  // self-timing is opt-in; the hooks stay untouched off
   CHECK(cfg.fallback_face == "LiSu");
-  CHECK(cfg.default_bias == 4);
+  CHECK(cfg.default_bias == 0);
   CHECK(cfg.render_supersample == 2);  // branch experimental default
   CHECK(cfg.render_ascii_original);    // branch experimental default (on)
   CHECK(cfg.render_boldness == 0.0);   // off by default
@@ -59,7 +59,7 @@ void TestEmptyTextKeepsDefaults() {
   int render = 0;
   int ss = 0;
   Resolve(cfg, 16, &face, &render, &ss);
-  CHECK(face == "LiSu" && render == 20);
+  CHECK(face == "LiSu" && render == 16);  // original resource height
   CHECK(ss == 2);  // no per-size override -> [render] default
 }
 
@@ -157,13 +157,13 @@ void TestTypeAndRangeProblems() {
   CHECK(CountProblems(problems, "unknown key 'top_level_junk'") == 1);
   CHECK(cfg.log_file);  // bad value -> default kept
   CHECK(cfg.fallback_face == "LiSu");
-  CHECK(cfg.default_bias == 4);
+  CHECK(cfg.default_bias == 0);
   // [fonts.16] survived as an empty-but-present mapping: face falls back, and
   // both broken measurements fall back to the (default) bias as well.
   std::string face;
   int render = 0;
   Resolve(cfg, 16, &face, &render);
-  CHECK(face == "LiSu" && render == 20);
+  CHECK(face == "LiSu" && render == 16);
   CHECK(cfg.per_size.count(0) == 0 && cfg.per_size.count(16) == 1);
 }
 
@@ -189,7 +189,7 @@ void TestUtf8FaceNameRoundTrips() {
   int render = 0;
   Resolve(cfg, 34, &face, &render);
   CHECK(face == "\xe5\xbe\xae\xe8\xbd\xaf\xe9\x9b\x85\xe9\xbb\x91");
-  CHECK(render == 38);
+  CHECK(render == 34);
 }
 
 void TestFontProfileKey() {
@@ -318,9 +318,9 @@ void TestOversizedAndNegativeBounds() {
   std::string face;
   int render = 0;
   Resolve(cfg, 16, &face, &render);
-  CHECK(render == 20);  // fell back to the default bias
+  CHECK(render == 16);  // fell back to the default zero bias
   Resolve(cfg, 18, &face, &render);
-  CHECK(render == 22);
+  CHECK(render == 18);
   Resolve(cfg, 20, &face, &render);
   CHECK(render == 256);  // the 256 limit is inclusive
 }
@@ -362,7 +362,7 @@ void TestUnparseableBiasKeepsMappingUsable() {
   int render = 0;
   Resolve(cfg, 16, &face, &render);
   CHECK(face == "SimHei");
-  CHECK(render == 20);  // bias rejected, default bias used
+  CHECK(render == 16);  // bias rejected, default zero bias used
 }
 
 void TestPerSizeSupersampleOverride() {

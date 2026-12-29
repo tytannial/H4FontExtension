@@ -120,7 +120,8 @@ channel switches; a broken file must only log and fall back to defaults.
   18, differing only in unknown_10. `font_profile.*` keys H4CN.toml's
   `[fonts.b<base>-h<height>-u<unknown_10>]` by it. Legacy numeric `[fonts.<baseline>]` keys still
   work and select every resource with that baseline, but the profile mapping takes priority. New
-  profiles default the GDI cell to the original height + `default_bias` **4**; a legacy numeric
+  profiles default the GDI cell to the original height + `default_bias` **0**, i.e. the resource's
+  original height; a legacy numeric
   mapping keeps its old baseline-relative bias. Do NOT confuse any of these with the
   `get_font@0x875BC0` *request* sizes that binary-search `g_fonts`.
   `PatchFontMetrics` writes the *measured* rasteriser line height into `font->line_height` (+0x0C)

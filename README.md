@@ -41,7 +41,7 @@ prefer — a plugin/ASI loader, manual injection, or otherwise.
 Drop an `H4CN.toml` next to the `.asi` (e.g. `plugins\H4CN.toml`) to choose
 the substitute font and cell size for each of the game's 21 bitmap-font
 resources. Every setting is optional and defaults to the built-in behaviour
-(`LiSu`, original font height + 4 px); a broken or unknown value only produces a line in
+(`LiSu`, original font height); a broken or unknown value only produces a line in
 `plugins\H4CN.log` and falls back to its default — never a crash.
 
 See [`H4CN.example.toml`](H4CN.example.toml) for the full annotated schema:

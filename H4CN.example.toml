@@ -64,7 +64,8 @@ boldness = 0.0
 # H4CN.log 里会记一行实际用上的字体名。
 fallback_face = "LiSu"
 # 默认替换字体像素高 = 该字体资源的原始行高 + default_bias。
-default_bias = 4
+# 0 表示直接按原版 .fnt 行高渲染；想整体放大/缩小再调成需要的偏置。
+default_bias = 0
 
 # 按字体资源档案单独覆盖。推荐表键:
 #   b<baseline>-h<height>-u<unknown_10>
@@ -90,93 +91,72 @@ default_bias = 4
 #   boldness       = X         覆盖 [render].boldness(该档案笔画加粗量,0..2)
 #   backend        = "gdi"/"directwrite" 覆盖 [render].backend(该档案光栅化后端)
 
-# 下面把旧数字键的调优换算成显式 size,保持原有观感。换成新键后,同一基线的
-# Script 与 Prose 等资源已可分别调参;请在游戏内对照后再继续微调。
+# 下面按原版行高渲染,只保留字体与超采样选择;同一基线的 Script 与 Prose
+# 等资源已可分别调参。需要单独放大/缩小时在对应表里加 size 或 bias。
 [fonts.b7-h9-u8]          # Small Fonts5
 face = "隶书"
-size = 11
 
 [fonts.b7-h10-u11]        # Prose Antique 10
 face = "隶书"
-size = 11
 
 [fonts.b8-h11-u9]         # Small Fonts6
 face = "宋体"
-size = 10
 supersample = 1
 
 [fonts.b8-h12-u13]        # Prose Antique 12
 face = "宋体"
-size = 10
 supersample = 1
 
 [fonts.b9-h12-u10]        # Small Fonts7
 face = "宋体"
-size = 11
 supersample = 1
 
 [fonts.b10-h14-u15]       # Script 14
 face = "宋体"
-size = 12
 supersample = 1
 
 [fonts.b10-h14-u16]       # Prose Antique 14
 face = "宋体"
-size = 12
 supersample = 1
 
 [fonts.b11-h16-u17]       # Script 16
 face = "黑体"
-size = 14
 
 [fonts.b12-h16-u18]       # Prose Antique 16
 face = "黑体"
-size = 15
 
 [fonts.b13-h18-u19]       # Script 18
 face = "黑体"
-size = 16
 
 [fonts.b13-h18-u20]       # Prose Antique 18
 face = "黑体"
-size = 16
 
 [fonts.b15-h20-u21]       # Script 20
 face = "隶书"
-size = 18
 
 [fonts.b15-h20-u22]       # Prose Antique 20
 face = "隶书"
-size = 18
 
 [fonts.b16-h22-u24]       # Prose Antique 22
 face = "隶书"
-size = 20
 
 [fonts.b18-h24-u27]       # Prose Antique 24
 face = "隶书"
-size = 23
 
 [fonts.b20-h26-u29]       # Prose Antique 26
 face = "隶书"
-size = 25
 
 [fonts.b21-h28-u31]       # Prose Antique 28
 face = "隶书"
-size = 26
 
 [fonts.b23-h30-u33]       # Prose Antique 30
 face = "隶书"
-size = 29
 
 [fonts.b25-h32-u36]       # Prose Antique 32
 face = "隶书"
-size = 31
 
 [fonts.b26-h34-u37]       # Prose Antique 34
 face = "隶书"
-size = 32
 
 [fonts.b28-h36-u40]       # Prose Antique 36
 face = "隶书"
-size = 35

@@ -5,7 +5,7 @@
 
 ---
 
-## P0 保存游戏/文本框无法输入（2026-12-29，代码完成，待实机复验）
+## P0 保存游戏/文本框无法输入（2026-12-29，实机确认正常）
 
 现象：保存游戏对话框的编辑框所有按键都被吞掉，无法输入存档名。
 
@@ -23,10 +23,10 @@ cell 29）；DirectWrite 在该 cell 下实测行高 33px。原版
 - IME 组合结果显式转 CP936；输入法未启用时普通 ASCII 仍走同一入口；
 - `text_edit_model.cc` host 单测覆盖插入/退格/删除/边界。
 
-待实机验证：
+实机验证（2026-12-29）：
 - `H4CN.log` 出现 `3.3.0: 7/7 font hooks installed` 和
   `text input hook installed (keyboard + IME)`；
-- 保存框可输入英文/数字，保存按钮变亮；中文输入法上屏、退格、保存成功；
+- 保存框可输入英文/数字和中文输入法上屏，保存按钮正常变亮并完成保存。
 - 若输入 Hook 安装失败，日志会给出 `text input hook 0x008D14E0 failed: ...`。
 
 ---
@@ -164,9 +164,9 @@ P0 复验新增点位：走 `sub_8CAE90` 的弹框——宽度随内容变、中
 
 ## P5 已知妥协
 
-- bias 4 仍是经验值（现为 `[fonts].default_bias` 默认，见下条：已可按字号在 H4CN.toml 覆盖）。
-  做成数据驱动仍需 `.fon` 资源来对照真实 `size`↔`line_height` 关系，参考文件 `8bpp16.fon` 已删除。
-  备选：从 `t_font_bitmap_read@0x71BAA0`（把 bits 的 1→15、2→-16 做转换的那个）继续逆出资源格式。
+- `default_bias` 默认已改为 0，即替换字体像素高直接等于该字体资源的原始行高（`t_font+0x0C`）；
+  旧的经验 bias 调优已从默认配置移除。替换字体的视觉字号/字面与原版仍可能略有差异，
+  需要逐字体观感微调时在对应 `[fonts.b<base>-h<height>-u<unknown>]` 里加 `size`/`bias`。
 - ~~字体硬编码 `LiSu`，无配置~~ 已实现（2026-09-07，v3.1.0）：`H4CN.toml` ——
   `[fonts].fallback_face`（默认 LiSu）+ 每字号 `[fonts.<size>]` 的 `face`/`size`/`bias`；
   首帧懒加载不在 DllMain 读盘；坏配置一律「报 `H4CN.log` + 回落默认」。缺隶书时 `CreateFontW`

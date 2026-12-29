@@ -426,10 +426,13 @@ IsGbkTrail(b): 0x40<=b<=0x7E || 0x80<=b<=0xFE
 - GBK→UTF-16 显式用 CP 936，渲染不依赖系统 ANSI 代码页。
 
 ### 7.4 GetFontContext / PatchFontMetrics
-`size` 即 t_font+0x04（`t_font_read`@0x71BEE0 证实是资源里的单字节），是游戏位图字体的身份
-（`get_font@0x875BC0` 按它二分 `g_fonts`）。`GetFontContext` 用 `Config::Resolve` 把 size 映射到
-`{face, cell}`：默认 `cell = size + [fonts].default_bias`（**4**，与配置出现前一致），可被
-  `[fonts.<size>]` 的 `size`/`bias` 覆盖（见 §7.7）。每次 Hook 进入时把 **`Rasterizer::line_height()`**
+`t_font+0x04` 是 `m_base_line`，不是字号，也不唯一。字体档案由
+`(t_font+0x04 m_base_line, 原 t_font+0x0C m_height, t_font+0x10 unknown_10)` 确定；
+`font_profile.*` 将其编码为 `b<base>-h<height>-u<unknown>`，配置在
+`[fonts.b<base>-h<height>-u<unknown>]` 下按档案覆盖。`GetFontContext` 用 `Config::Resolve` 把档案映射到
+`{face, cell}`：新档案默认 `cell = 原始行高 + [fonts].default_bias`（**0**，即直接匹配原版行高），
+可被对应档案的 `size`/`bias` 覆盖（见 §7.7）；旧数字 `[fonts.<base>]` 键仍兼容且保留基线相对偏置。
+每次 Hook 进入时把 **`Rasterizer::line_height()`**
   （rasteriser 实测单元高度：GDI 后端 = `TEXTMETRIC.tmHeight`，DirectWrite 后端 = design metrics 缩放到单元）
   写入 `font->line_height`(+0x0C)，使未 Hook 路径（`t_text_window_paint`、
 `t_text_window_update_layout` 等）的行距与我们实际绘制用的高度一致；绘制/换行的推进量同样用
@@ -480,13 +483,13 @@ Hook 之间的分工要点：#1–#7 全部全量替换原实现（`orig` 传 `n
   一律「报一行 + 用默认」，坏值逐项忽略、不污染邻居。
 - 通道：`diagnostics.*` 在配置读入前把已产生的行（装钩小结）带时间戳缓存，`EnsureConfigLoaded`
   解析到 `[general]` 后 `DiagApplyChannels` 冲刷——于是 `log_file`/`log_debug_view` 对整会话一致。
-- schema（全部可选，缺省即复刻配置功能之前的行为）：见 `H4CN.example.toml` 与 `config.h` 头注释。
-  主键 `[fonts.<size>]` 的 size = `t_font::size`（**资源名义尺寸，≠ §4.2 的 get_font 请求字号**；
-  实测已见 8 10 12 13 15 18 20 21 23 25 26 28，见 §4.2 ⚠）。每表内优先级：
-  `size` > `bias` > `[fonts].default_bias`。未列出的 size 自动走 fallback + default_bias，
-  并在 `H4CN.log` 留下 `game size NN -> ...` 行供补配置。`H4CN.example.toml` 既是 schema，也随
-  本分支携带调优后的逐 size 默认（大字号 LiSu、小字号 SimSun、逐 size bias 2..7，小字号
-  `supersample = 1` 点对点）；复制为 `plugins\H4CN.toml` 即生效（仓库不再另存一份 `H4CN.toml`）。
+- schema（全部可选）：见 `H4CN.example.toml` 与 `config.h` 头注释。主键是字体档案
+  `[fonts.b<base>-h<height>-u<unknown>]`（见 §7.4）；每表内优先级：
+  `size` > `bias` > `[fonts].default_bias`。`default_bias` 默认 **0**，即替换字体像素高
+  等于该资源的原始行高；未列出的档案自动走 fallback + 原始行高，并在 `H4CN.log` 留下
+  `font profile bB-hH-uU ... -> ...` 行。`H4CN.example.toml` 既是 schema，也随本分支携带
+  全部 21 个档案的 face/supersample 默认（去掉了旧基线调优的尺寸偏移，小字号
+  `supersample = 1`）；复制为 `plugins\H4CN.toml` 即生效（仓库不再另存一份 `H4CN.toml`）。
 - 纯逻辑（`ParseConfig` + `Config::Resolve`）无 Windows 依赖，`config_test.cc` 直接喂字符串断言。
 - `[render].supersample`（全局，整数 1..4，默认 **2**）+ 可选 `[fonts.<size>].supersample`（逐字号
   覆盖，同样 1..4）：字形光栅化的超采样倍数，详见 §7.3「超采样」条。`Config::Resolve` 输出该字号最终
@@ -618,4 +621,3 @@ DirectWrite 在 LiSu/SimHei/SimSun cell 29 下实测 `line_height = 33`；原版
 `F:\Games\HoMM 4 CN\mods\H4CN.mod`。实机启动被桌面授权拦截，需重启游戏后在
 保存界面确认英文、中文 IME 上屏、退格和保存成功；日志应出现
 `text input hook installed (keyboard + IME)`。
-
