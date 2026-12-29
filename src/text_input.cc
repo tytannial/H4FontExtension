@@ -287,6 +287,16 @@ bool HandleEditKeyDown(WPARAM key) {
   return false;
 }
 
+// Some paths (notably a mouse click before the first typed character) read
+// m_max_rows without going through key_press. Keep the one-line floor in place
+// before handing those messages to the original procedure.
+void EnsureEditableRows() {
+  void* edit = FocusedTextEdit();
+  if (edit != nullptr && ReadInt(edit, kEditMaxRows) <= 0) {
+    WriteInt(edit, kEditMaxRows, 1);
+  }
+}
+
 LRESULT CALLBACK HookWindowProc(HWND window, UINT message, WPARAM w_param,
                                 LPARAM l_param) {
   switch (message) {
@@ -311,6 +321,12 @@ LRESULT CALLBACK HookWindowProc(HWND window, UINT message, WPARAM w_param,
       break;
     case WM_KEYDOWN:
       if (HandleEditKeyDown(w_param)) return 0;
+      EnsureEditableRows();
+      break;
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_LBUTTONDBLCLK:
+      EnsureEditableRows();
       break;
     default:
       break;
