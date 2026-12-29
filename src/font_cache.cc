@@ -211,7 +211,10 @@ FontContext::FontContext(std::string face_utf8, int render_size,
     raster_.reset();
     return;
   }
-  line_height_ = raster_->line_height();
+  // Match the game's original cell height, not the substitute font's extra
+  // leading: DirectWrite's lineGap can make line_height() 1.14x the em size,
+  // while the game's fixed-height labels are sized to the .fnt height.
+  line_height_ = render_size_;
   valid_ = true;
 
   // Prime ASCII advances so that measuring Latin text never rasterises.

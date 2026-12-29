@@ -69,9 +69,10 @@ class FontContext : public Advancer {
   // Nominal 1x cell height the rasteriser was built for (height + bias).
   int render_size() const { return render_size_; }
 
-  // Real cell height reported by the rasteriser. This is what PatchFontMetrics
-  // writes into t_font::line_height and what the hooks advance by, so rendered
-  // cells and layout can never disagree.
+  // Logical line height in game pixels: the configured render height (the
+  // original .fnt height by default). This is what PatchFontMetrics writes and
+  // what the hooks advance by. It deliberately excludes the substitute face's
+  // extra leading, which would make fixed-height labels drop their whole line.
   int line_height() const { return line_height_; }
 
   // Advancer: pen advance of `code` in pixels, rasterising nothing.

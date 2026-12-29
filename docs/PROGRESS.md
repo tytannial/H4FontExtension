@@ -617,7 +617,23 @@ DirectWrite 在 LiSu/SimHei/SimSun cell 29 下实测 `line_height = 33`；原版
 - 纯逻辑在 `text_edit_model.*`，host 单测 `text_edit_tests` 覆盖插入/退格/删除/
   边界；`text_input.cc` 只保留游戏对象访问和消息分发。
 
-验证：Debug/Release 构建及 3 组 ctest 通过；Release `3.3.0` 已部署到
-`F:\Games\HoMM 4 CN\mods\H4CN.mod`。实机启动被桌面授权拦截，需重启游戏后在
-保存界面确认英文、中文 IME 上屏、退格和保存成功；日志应出现
+验证：Debug/Release 构建及 3 组 ctest 通过；Release 已部署到
+`F:\Games\HoMM 4 CN\mods\H4CN.mod`。2026-12-29 实机确认保存框可输入英文、
+中文 IME 上屏、退格并正常保存；日志出现
 `text input hook installed (keyboard + IME)`。
+
+
+## 12. 字形高度与布局行高分离（2026-12-29，v3.3.2）
+
+默认字体改回原版 `.fnt` 高度后，战斗数量标签消失。根因在 `t_combat_label`：
+文本区 `icons.combat_labels.<color>` 的 `text` 层高 21px，`get_font(21)` 得到
+Prose Antique 20；DirectWrite 的 `ascent+descent` 为 20px，但 `lineGap` 使
+`line_height=23px`。旧实现把 `Rasterizer::line_height()` 写回
+`t_font::line_height` 并用于 `draw_to_rect` 的
+`y + line_height > rect.bottom` 判断，于是 21px 文本框一行都不画。
+
+修复：`FontContext::line_height()` 现在返回配置的渲染高度（`render_size_`），
+默认即资源原始行高；`Rasterizer::line_height()` 仅是字体自身度量，不再作为
+游戏布局行高。这样 em 与原版一致，战斗标签与其他定高文本窗也能容纳一行。
+旧的 `t_font::line_height` 改写语义保持不变，但写入值是逻辑渲染高度，而不是
+DirectWrite 的额外行距。

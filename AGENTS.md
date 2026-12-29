@@ -124,9 +124,11 @@ channel switches; a broken file must only log and fall back to defaults.
   original height; a legacy numeric
   mapping keeps its old baseline-relative bias. Do NOT confuse any of these with the
   `get_font@0x875BC0` *request* sizes that binary-search `g_fonts`.
-  `PatchFontMetrics` writes the *measured* rasteriser line height into `font->line_height` (+0x0C)
-  on every hook entry so unhooked paths (`t_text_window_paint`, `t_text_window_update_layout`)
-  use the same line height we draw with — gated by `[general].patch_line_height`. The original
+  `PatchFontMetrics` writes the configured render height into `font->line_height` (+0x0C) on
+  every hook entry so unhooked paths (`t_text_window_paint`, `t_text_window_update_layout`)
+  use the original cell height — gated by `[general].patch_line_height`. Do not write the
+  rasteriser's intrinsic line height (DirectWrite adds lineGap, ~1.14x the em): fixed-height
+  labels such as the combat stack counts then drop their whole line. The original
   `m_height` is captured once, before that first write, in the per-font registry in `font_cache.cc`;
   do not reconstruct it from the patched field or key a cache by baseline alone.
 - Keyboard/IME input is owned by the window-procedure hook in `text_input.cc`. Do not route

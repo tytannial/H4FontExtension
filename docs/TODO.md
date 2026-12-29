@@ -5,6 +5,24 @@
 
 ---
 
+## P0 战斗怪物数量标签消失（2026-12-29，修复完成，待实机复验）
+
+现象：默认字体改回原版高度后，战斗界面怪物头顶的数量标签只剩底图，数字消失。
+
+根因：`t_combat_label` 的文本区来自 `icons.combat_labels.<color>` 的 `text` 层，
+高 21px；`get_font(21)` 选中 Prose Antique 20。DirectWrite 在 em=20 时
+`ascent+descent` 恰为 20px，但另有 lineGap，实测 `line_height=23px`。
+`FontContext` 之前把 23 写进 `t_font::line_height`，`draw_to_rect` 以
+`y + line_height > rect.bottom` 判断，21px 高的文本框一行也放不下，直接跳过整行。
+
+修复：`FontContext::line_height()` 改为配置的渲染高度（默认即资源原始行高），
+不再把替换字体额外的 leading 写回游戏；字形仍按原高度光栅化。默认配置下
+Prose Antique 20 的逻辑行高回到 20px，21px 标签框可正常绘制。
+
+待实机：进入战斗，怪物头顶数量标签恢复显示英文/数字数量。
+
+---
+
 ## P0 保存游戏/文本框无法输入（2026-12-29，实机确认正常）
 
 现象：保存游戏对话框的编辑框所有按键都被吞掉，无法输入存档名。

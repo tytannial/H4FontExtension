@@ -51,9 +51,9 @@ class Rasterizer {
   // caller treats it like the old "GDI context failed to create" path.
   virtual bool ok() const = 0;
 
-  // Real cell height in pixels the drawn glyphs occupy (1x grid). FontContext
-  // reports this as line_height() and PatchFontMetrics writes it back to the
-  // game font, so layout and drawing never disagree.
+  // The rasteriser's intrinsic line height at 1x, including any extra leading.
+  // This is diagnostic only: FontContext uses the configured render height as
+  // the game's layout line advance (see FontContext::line_height()).
   virtual int line_height() const = 0;
 
   // Pen advance of `code` in pixels on the 1x grid, rasterising nothing.
