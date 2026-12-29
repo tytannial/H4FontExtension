@@ -576,3 +576,46 @@ clang 默认按宿主 x64 解析，`game_types.h` 的布局 `static_assert` 会�
 （关掉 `performance-no-int-to-ptr`：把 IDB 校准的绝对地址转指针是本项目的固有做法）。
 
 
+## 11. 编辑框输入 Hook（2026-12-29，v3.3.0）
+
+输入问题不是字体光栅导致的：保存框 `dialog.save_game.edit_box` 高 30px，字体是
+`get_font(30)` 选中的 Prose Antique 30（`b23-h30-u33`，H4CN.toml 设 cell=29）。
+DirectWrite 在 LiSu/SimHei/SimSun cell 29 下实测 `line_height = 33`；原版
+`t_text_edit_window::on_text_change@0x885750` 把
+`rect.height / font->line_height` 写入 `m_max_rows@0x140`，结果为 0。
+`t_text_edit_window::key_press@0x885230` 插入一个字符后检查
+`m_wrapped_text.size() > m_max_rows`，因此每个字符都被 `delete_char` 撤销。
+原版 `key_press(char)` 还有有符号 char 问题：GBK 字节 >=0x80 会被 `character < ' '`
+当作控制字符拒绝。
+
+修复只增加一个输入 Hook，不改变 7 个字体 Hook：
+
+- Hook `window_handler@0x8D14E0`（`t_windows_game` 的 ANSI WndProc，SEH 序言
+  `6A FF 68 2D DF 96 00`，长度 7）并用 trampoline 把其余消息原样转回原函数。
+- 焦点窗口由 `t_window::get_keyboard_focus@0x721120` 取得；只有对象首 DWORD 等于
+  `t_text_edit_window` vftable `0x9959AC` 且 `m_is_editing@0x137 != 0` 时才处理，
+  避免误改按钮或普通文本窗口。
+- 文本写入使用游戏自己的 VC6 helpers（`0x401D30` assign / `0x401CE0` _Tidy）和
+  `t_text_window::set_text@0x886830`；字段偏移由 IDB 校准：
+  `m_text=+0xE0`、`m_wrapped_text begin/end=+0xFC/+0x100`、
+  `m_caret_position=+0x128`、`m_change_handler=+0x130`、`m_is_editing=+0x137`、
+  `m_max_rows=+0x140`。
+- 成功的编辑调用 `m_change_handler`（`t_handler_1` 的 counted 指针，二级
+  abstract-function vtable `operator()`），保存按钮因此能随输入启用；换行数超限时
+  恢复旧文本和旧光标。
+- `m_max_rows` 计算结果为 0 时至少允许 1 行；这是对“替换字体行高大于原版输入框”
+  的输入层保护，不改字体行高和绘制。
+- `WM_CHAR` 接收普通键盘字符；`WM_IME_COMPOSITION` 用
+  `ImmGetCompositionStringA(GCS_RESULTSTR)` 接收输入法上屏（ACP→GBK），
+  `WM_IME_CHAR` 兼容按字节/双字节送达的 IME；`WM_IME_SETCONTEXT`/`WM_SETFOCUS`
+  确保默认 IME 上下文关联。
+- `WM_KEYDOWN` 拦截退格、删除、左/右，全部按 GBK 字素边界移动或擦除，避免
+  中文被按半字符破坏。
+- 纯逻辑在 `text_edit_model.*`，host 单测 `text_edit_tests` 覆盖插入/退格/删除/
+  边界；`text_input.cc` 只保留游戏对象访问和消息分发。
+
+验证：Debug/Release 构建及 3 组 ctest 通过；Release `3.3.0` 已部署到
+`F:\Games\HoMM 4 CN\mods\H4CN.mod`。实机启动被桌面授权拦截，需重启游戏后在
+保存界面确认英文、中文 IME 上屏、退格和保存成功；日志应出现
+`text input hook installed (keyboard + IME)`。
+

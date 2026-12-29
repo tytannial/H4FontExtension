@@ -5,6 +5,32 @@
 
 ---
 
+## P0 保存游戏/文本框无法输入（2026-12-29，代码完成，待实机复验）
+
+现象：保存游戏对话框的编辑框所有按键都被吞掉，无法输入存档名。
+
+根因：保存框高 30px，使用 `get_font(30)` → Prose Antique 30（`b23-h30-u33`，配置
+cell 29）；DirectWrite 在该 cell 下实测行高 33px。原版
+`t_text_edit_window::on_text_change` 用 `框高 / font->line_height` 计算
+`m_max_rows`（+0x140），得到 0；`key_press` 插入后立即发现换行数 > 0 而撤销。
+此外原版 `key_press(char)` 使用有符号 char，GBK 字节 >= 0x80 会被当控制字符拒绝。
+
+实现（提交 `a69792e`）：
+- `text_input.cc` inline-hook `window_handler@0x8D14E0`（SEH 序言 7B，带 trampoline）；
+- `WM_CHAR`、`WM_IME_COMPOSITION` 结果串、`WM_IME_CHAR` 转成 GBK 后写入焦点
+  `t_text_edit_window`，并调用其 change handler，保存按钮随内容启用；
+- 编辑框 `m_max_rows` 最少按 1 行处理；退格/删除/左右按 GBK 双字节字素边界移动；
+- IME 组合结果显式转 CP936；输入法未启用时普通 ASCII 仍走同一入口；
+- `text_edit_model.cc` host 单测覆盖插入/退格/删除/边界。
+
+待实机验证：
+- `H4CN.log` 出现 `3.3.0: 7/7 font hooks installed` 和
+  `text input hook installed (keyboard + IME)`；
+- 保存框可输入英文/数字，保存按钮变亮；中文输入法上屏、退格、保存成功；
+- 若输入 Hook 安装失败，日志会给出 `text input hook 0x008D14E0 failed: ...`。
+
+---
+
 ## P0 游戏内实测 —— 首次通过（2026-09-07），剩余界面待覆盖
 
 Release 产物部署到 `plugins\` 后实机跑过：**基本显示正常，几处界面中文正确**。
