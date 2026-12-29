@@ -1,6 +1,7 @@
 // Host tests for ParseConfig / Config::Resolve - the pure half of H4CN.toml.
 // Built only with -DH4CN_BUILD_TESTS=ON; they exercise no file, no registry,
 // no game memory and no GDI.
+#include <set>
 #include <string>
 #include <vector>
 
@@ -259,6 +260,55 @@ void TestProfileMapping() {
   CHECK(face == "LiSu" && render == 24 && ss == 2);  // height 20 + default 4
 }
 
+void TestShippedProfilesAreDistinct() {
+  // The 21 font resources of the 2003 Complete data, as read from their .fnt
+  // headers. Three Script/Prose pairs share baseline and height, so this also
+  // guards the unknown_10 component of the key.
+  struct Entry {
+    int base;
+    int height;
+    int unknown;
+    const char* key;
+  };
+  const Entry entries[] = {
+      {7, 10, 11, "b7-h10-u11"},    // Prose Antique 10
+      {8, 12, 13, "b8-h12-u13"},    // Prose Antique 12
+      {10, 14, 16, "b10-h14-u16"},  // Prose Antique 14
+      {12, 16, 18, "b12-h16-u18"},  // Prose Antique 16
+      {13, 18, 20, "b13-h18-u20"},  // Prose Antique 18
+      {15, 20, 22, "b15-h20-u22"},  // Prose Antique 20
+      {16, 22, 24, "b16-h22-u24"},  // Prose Antique 22
+      {18, 24, 27, "b18-h24-u27"},  // Prose Antique 24
+      {20, 26, 29, "b20-h26-u29"},  // Prose Antique 26
+      {21, 28, 31, "b21-h28-u31"},  // Prose Antique 28
+      {23, 30, 33, "b23-h30-u33"},  // Prose Antique 30
+      {25, 32, 36, "b25-h32-u36"},  // Prose Antique 32
+      {26, 34, 37, "b26-h34-u37"},  // Prose Antique 34
+      {28, 36, 40, "b28-h36-u40"},  // Prose Antique 36
+      {10, 14, 15, "b10-h14-u15"},  // Script 14
+      {11, 16, 17, "b11-h16-u17"},  // Script 16
+      {13, 18, 19, "b13-h18-u19"},  // Script 18
+      {15, 20, 21, "b15-h20-u21"},  // Script 20
+      {7, 9, 8, "b7-h9-u8"},        // Small Fonts5
+      {8, 11, 9, "b8-h11-u9"},      // Small Fonts6
+      {9, 12, 10, "b9-h12-u10"},    // Small Fonts7
+  };
+  std::set<std::string> keys;
+  for (const Entry& entry : entries) {
+    h4cn::FontProfile profile;
+    profile.base_line = entry.base;
+    profile.height = entry.height;
+    profile.unknown_10 = entry.unknown;
+    CHECK(h4cn::FontProfileKey(profile) == entry.key);
+    h4cn::FontProfile parsed;
+    CHECK(h4cn::ParseFontProfileKey(entry.key, &parsed));
+    CHECK(parsed.base_line == entry.base && parsed.height == entry.height &&
+          parsed.unknown_10 == entry.unknown);
+    keys.insert(entry.key);
+  }
+  CHECK(keys.size() == 21);
+}
+
 void TestOversizedAndNegativeBounds() {
   std::vector<std::string> problems;
   const h4cn::Config cfg = h4cn::ParseConfig(
@@ -477,6 +527,7 @@ int main() {
     TestUtf8FaceNameRoundTrips();
     TestFontProfileKey();
     TestProfileMapping();
+    TestShippedProfilesAreDistinct();
     TestOversizedAndNegativeBounds();
     TestUnparseableBiasKeepsMappingUsable();
   } catch (...) {
