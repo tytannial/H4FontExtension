@@ -1,9 +1,9 @@
 // H4CN.toml - the player-facing configuration, read from the .asi's own
 // directory. Everything has a default that reproduces the pre-config build
 // exactly, except the two look changes under evaluation on this branch:
-// [render].supersample (default 2; set 1 - or a per-size override - for the
+// [render].supersample (default 2; set 1 - or a per-font override - for the
 // v3.1.0 rasterisation) and [render].ascii_original (default true; set false -
-// or a per-size override - to draw printable ASCII with the GDI substitute like
+// or a per-font override - to draw printable ASCII with the GDI substitute like
 // v3.1.0 did). So a missing file changes only those, and a broken one changes
 // nothing else - it only complains in H4CN.log.
 //
@@ -18,29 +18,28 @@
 //
 //   [render]
 //   backend = "directwrite"    # glyph rasteriser: "gdi" (the v3.1.0 path) or
-//                              # "directwrite"; overridable per size via
-//                              # [fonts.<size>].backend
-//   supersample = 2            # default Nx supersampling; a [fonts.<size>]
-//                              # entry's supersample key overrides it per size
+//                              # "directwrite"; overridable per font via
+//                              # [fonts.<profile>].backend
+//   supersample = 2            # default Nx supersampling; a [fonts.<profile>]
+//                              # entry's supersample key overrides it per font
 //   ascii_original = true      # draw printable ASCII (0x20-0x7E: space,
 //                              # 0-9, letters, / , . % etc.) with the original
 //                              # .fon bitmap instead of the substitute face
 //   boldness = 0.0             # thicken glyph strokes: 0 = off, up to 2 px of
-//                              # coverage dilation (per-size override via
-//                              # [fonts.<size>].boldness)
+//                              # coverage dilation (per-font override via
+//                              # [fonts.<profile>].boldness)
 //
-//   [fonts]                    # defaults for every game font size
+//   [fonts]                    # defaults for every game font resource
 //   fallback_face = "LiSu"
-//   default_bias  = 4          # GDI cell = game size + bias
+//   default_bias  = 4          # GDI cell = resource height + bias
 //
-//   [fonts.18]                 # per t_font::size override (not the
-//   face = "SimHei"            # get_font request size; docs/PROGRESS.md
-//   size = 20                  # §4.2). Seen so far: 8 10 12 13 15 18 20
-//   bias = 6                   # 21 23 25 26 28; unseen sizes keep
-//   supersample = 1            # working and show up in H4CN.log for
-//   ascii_original = false     # later tuning. Each key overrides the global.
-//   boldness = 0.5
-//   backend = "gdi"            # this size's rasteriser
+//   [fonts.b15-h20]            # per resource profile: baseline 15, original
+//   face = "SimHei"            # height 20 (Prose Antique 20). The old numeric
+//   size = 20                  # [fonts.15] form is still read, but selects by
+//   bias = 6                   # baseline and can hit several resources; prefer
+//   supersample = 1            # the profile key. Each key overrides the
+//   global. ascii_original = false boldness = 0.5 backend = "gdi"            #
+//   this profile's rasteriser
 #ifndef H4CN_CONFIG_H_
 #define H4CN_CONFIG_H_
 
@@ -48,18 +47,19 @@
 #include <string>
 #include <vector>
 
+#include "font_profile.h"
 #include "render_backend.h"
 
 namespace h4cn {
 
-// One [fonts.<size>] table. Faces are UTF-8 (that is what toml++ hands out);
+// One [fonts.<profile>] table. Faces are UTF-8 (that is what toml++ hands out);
 // the only consumer converts to UTF-16 for CreateFontW.
 struct FontMapping {
   std::string face;  // empty = use the [fonts] fallback_face
   bool has_size = false;
   int size = 0;  // explicit GDI cell height
   bool has_bias = false;
-  int bias = 0;  // this size's bias over the game's nominal size
+  int bias = 0;  // bias over the height (or a legacy baseline) of this font
   bool has_supersample = false;
   int supersample = 0;  // overrides [render].supersample for this size only
   bool has_ascii_original = false;
@@ -87,57 +87,63 @@ struct Config {
   // at N x the cell and box-filtered back to 1 x, which recovers sub-pixel
   // stroke positioning that GDI's own grid cannot express at these small sizes.
   // 1 is the raw GDI path and is bit-identical to v3.1.0. A
-  // [fonts.<size>].supersample overrides this per game font size.
+  // [fonts.<profile>].supersample overrides this per game font resource.
   int render_supersample = 2;
 
   // Default "draw printable ASCII (0x20-0x7E) with the original .fon bitmap"
   // flag. The substitute faces are Chinese fonts whose Latin/digit/punctuation
   // glyphs are the weak point, so authentic bitmaps are the default; only GBK
   // and any code the original font lacks go through GDI. A
-  // [fonts.<size>].ascii_original overrides this per game font size.
+  // [fonts.<profile>].ascii_original overrides this per game font resource.
   bool render_ascii_original = true;
 
   // [render] glyph stroke thickening. 0 is off; up to 2 dilates the 1x coverage
   // grid by up to 2 px (3x3 max, blended by the amount) so strokes read bolder
-  // without greying the background. A [fonts.<size>].boldness overrides this
-  // per game font size. Only affects GDI glyphs, not the original-.fon ASCII.
+  // without greying the background. A [fonts.<profile>].boldness overrides this
+  // per game font resource. Only affects GDI glyphs, not the original-.fon
+  // ASCII.
   double render_boldness = 0.0;
 
   // [render] glyph rasteriser. kGdi is the v3.1.0 TextOut-into-a-DIB path;
   // kDirectWrite rasterises through the DirectWrite glyph-run analysis
-  // (grayscale coverage). A [fonts.<size>].backend overrides this per game font
-  // size. The default is kDirectWrite; if a DirectWrite context cannot be
-  // created (an ancient OS without IDWriteBitmapRenderTarget1) or its pixels
-  // need a look, set backend = "gdi" (globally or per size) to fall back to
-  // v3.1.0 exactly.
+  // (grayscale coverage). A [fonts.<profile>].backend overrides this per game
+  // font resource. The default is kDirectWrite; if a DirectWrite context
+  // cannot be created (an ancient OS without IDWriteBitmapRenderTarget1) or
+  // its pixels need a look, set backend = "gdi" to fall back to v3.1.0 exactly.
   RasterBackend render_backend = RasterBackend::kDirectWrite;
 
   // [fonts] defaults
   std::string fallback_face = "LiSu";
   int default_bias = 4;
 
-  // [fonts.<size>] keyed by the game's nominal size.
+  // [fonts.b<base>-h<height>] keyed by the stable font profile. A matching
+  // profile mapping replaces a legacy numeric mapping completely.
+  std::map<std::string, FontMapping> per_profile;
+
+  // Legacy [fonts.<base_line>] mappings. Kept so existing H4CN.toml files keep
+  // working, but a baseline can select more than one resource, so the profile
+  // table takes priority whenever it has an entry.
   std::map<int, FontMapping> per_size;
 
   // The GDI recipe for one game font: which face to substitute, how tall to
   // render it, and the supersample factor to rasterise its glyphs at. Priority
-  // for the cell: size > bias > default_bias. Priority for supersample: the
-  // per-size override > [render].supersample. `game_size` is the nominal
-  // t_font::size (> 0).
-  void Resolve(int game_size, std::string* face, int* render_size,
+  // for the cell: size > bias > default_bias. The profile form measures bias
+  // and default_bias from the resource's original height; a legacy numeric
+  // mapping keeps measuring from its baseline, so old tuning stays unchanged.
+  void Resolve(const FontProfile& profile, std::string* face, int* render_size,
                int* supersample) const;
 
-  // Whether printable ASCII in this size's font should use the original .fon
-  // bitmap. Priority: [fonts.<size>].ascii_original > [render].ascii_original.
-  bool AsciiOriginal(int game_size) const;
+  // Whether printable ASCII in this font should use the original .fon bitmap.
+  // Priority: profile mapping > legacy mapping > [render].ascii_original.
+  bool AsciiOriginal(const FontProfile& profile) const;
 
-  // Stroke thickening for this size. Priority: [fonts.<size>].boldness >
-  // [render].boldness.
-  double Boldness(int game_size) const;
+  // Stroke thickening for this font. Priority: profile mapping > legacy
+  // mapping > [render].boldness.
+  double Boldness(const FontProfile& profile) const;
 
-  // Rasteriser for this size. Priority: [fonts.<size>].backend >
+  // Rasteriser for this font. Priority: profile mapping > legacy mapping >
   // [render].backend.
-  RasterBackend Backend(int game_size) const;
+  RasterBackend Backend(const FontProfile& profile) const;
 };
 
 // Parse TOML text into a Config. Defaults are always applied; a key whose

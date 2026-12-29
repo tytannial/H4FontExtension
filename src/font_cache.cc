@@ -22,9 +22,8 @@
 namespace h4cn {
 namespace {
 
-// Only used when the game hands us a t_font whose size is 0 or negative; the
-// face and cell then come from the configuration as for any other size.
-constexpr int kFallbackFontSize = 16;
+// Only used when the game hands us a t_font whose original height is absent.
+constexpr int kFallbackFontHeight = 16;
 
 constexpr int kUtf8CodePage = CP_UTF8;
 
@@ -55,35 +54,88 @@ constexpr double kMaxBoldness = 2.0;
 using ContextKey = std::tuple<std::string, int, int, double, RasterBackend>;
 std::map<ContextKey, std::unique_ptr<FontContext>>* g_contexts = nullptr;
 
-// game size -> FontContext* memo (the hot path).
+// Original font profile -> FontContext* memo (the hot path).
 //
 // Every hooked call resolves its font through GetFontContext, and 9 of the
-// get_width call sites sit in per-frame paths. The full resolution builds a
-// face string, a (string,int,int) tuple and searches the map under the lock -
-// pure overhead once the answer is known. H4CN.toml is immutable after
-// EnsureConfigLoaded, so (game size -> context) is fixed for the whole
-// process and the size alone is a complete key. Failed lookups are memoised
-// too (kMemoFailed), so a dead size cannot re-pay the cold path per call.
+// get_width call sites sit in per-frame paths. Once a profile's face, cell and
+// raster options have resolved, they are fixed for the process; a small
+// profile index can therefore address an atomic context pointer directly.
+// Failed lookups are memoised too (kMemoFailed), so a dead profile cannot
+// re-pay the cold path per call.
 //
 // Tagged pointer: an aligned FontContext* never equals 0 or 1. The release
 // store pairs with the acquire load so a thread that sees the pointer also
 // sees the fully-constructed FontContext. ShutdownFontCache resets every
 // entry, so no stale pointer survives a re-init.
-constexpr int kMemoMaxSize = 256;  // config caps sizes at 256; observed <= 28
+constexpr int kMaxProfileMemo = 64;
 constexpr uintptr_t kMemoFailed = 1;
-std::atomic<uintptr_t> g_size_memo[kMemoMaxSize + 1];
+std::atomic<uintptr_t> g_profile_memo[kMaxProfileMemo];
 
-void MemoPublish(int game_size, FontContext* ctx) {
-  if (game_size < 1 || game_size > kMemoMaxSize) return;
-  g_size_memo[game_size].store(
+void MemoPublish(int profile_index, FontContext* ctx) {
+  if (profile_index < 0 || profile_index >= kMaxProfileMemo) return;
+  g_profile_memo[profile_index].store(
       ctx == nullptr ? kMemoFailed : reinterpret_cast<uintptr_t>(ctx),
       std::memory_order_release);
 }
 
 void MemoReset() {
-  for (std::atomic<uintptr_t>& slot : g_size_memo) {
+  for (std::atomic<uintptr_t>& slot : g_profile_memo) {
     slot.store(0, std::memory_order_relaxed);
   }
+}
+
+// t_font has no stored resource name, so the runtime registry remembers the
+// original m_height before PatchFontMetrics overwrites it. The other header
+// fields are never modified and let a reused address be recognised.
+struct FontSignature {
+  int base_line = 0;
+  int unknown_10 = 0;
+  int first_char = 0;
+  int glyph_count = 0;
+
+  bool operator==(const FontSignature&) const = default;
+};
+
+struct ProfileRecord {
+  FontSignature signature;
+  FontProfile profile;
+  int memo_index = -1;
+};
+
+struct IdentifiedFont {
+  FontProfile profile;
+  int memo_index = -1;
+};
+
+std::mutex g_profile_mutex;
+std::unordered_map<const game::Font*, ProfileRecord>* g_profiles = nullptr;
+int g_next_profile_index = 0;
+
+IdentifiedFont IdentifyFont(const game::Font& font) {
+  const FontSignature signature{font.base_line, font.unknown_10,
+                                font.first_char, font.glyph_count};
+  std::lock_guard<std::mutex> lock(g_profile_mutex);
+  if (g_profiles != nullptr) {
+    const auto it = g_profiles->find(&font);
+    if (it != g_profiles->end() && it->second.signature == signature) {
+      return {it->second.profile, it->second.memo_index};
+    }
+  }
+
+  const int height =
+      font.line_height > 0 ? font.line_height : kFallbackFontHeight;
+  const FontProfile profile{font.base_line, height, font.first_char,
+                            font.glyph_count};
+  if (g_profiles == nullptr) return {profile, -1};
+
+  // A pointer can only be reused after the cached font died; a changed
+  // signature starts a fresh profile (and a fresh memo slot).
+  int index = -1;
+  if (g_next_profile_index < kMaxProfileMemo) {
+    index = g_next_profile_index++;
+  }
+  (*g_profiles)[&font] = {signature, profile, index};
+  return {profile, index};
 }
 
 // UTF-8 (what toml++ hands out, what the log shows) to the UTF-16 family name
@@ -319,16 +371,15 @@ const Glyph* FontContext::GetGlyphLocked(uint32_t code) {
 }
 
 FontContext* GetFontContext(const game::Font& font) {
-  // Still keyed by the old misnamed field for this step; the profile model
-  // replaces it next.
-  const int game_size = font.base_line > 0 ? font.base_line : kFallbackFontSize;
+  const IdentifiedFont identified = IdentifyFont(font);
+  const int memo_index = identified.memo_index;
 
-  // Hot path: a previously resolved size returns straight from the memo, no
-  // config re-read, no string/tuple, no lock. Only an acquire load + bounds
-  // check. Unresolved sizes (0) and failed sizes (kMemoFailed) fall through.
-  if (game_size >= 1 && game_size <= kMemoMaxSize) {
+  // Hot path: a previously resolved profile returns straight from the memo,
+  // with no config re-read, string/tuple build or context-map lock. Only an
+  // acquire load + bounds check. Unresolved and failed profiles fall through.
+  if (memo_index >= 0 && memo_index < kMaxProfileMemo) {
     const uintptr_t memo =
-        g_size_memo[game_size].load(std::memory_order_acquire);
+        g_profile_memo[memo_index].load(std::memory_order_acquire);
     if (memo > kMemoFailed) {
       return reinterpret_cast<FontContext*>(memo);
     }
@@ -337,38 +388,45 @@ FontContext* GetFontContext(const game::Font& font) {
     }
   }
 
-  // Cold path, once per game size: ensure the config is read (the first call
-  // happens on a game thread, never in DllMain), resolve the size through
-  // H4CN.toml, and find-or-create the context.
+  // Cold path, once per font profile: ensure the config is read (the first
+  // call happens on a game thread, never in DllMain), resolve the profile
+  // through H4CN.toml, and find-or-create the context.
   EnsureConfigLoaded();
   const Config& config = GetConfig();
+  const FontProfile& profile = identified.profile;
 
   std::string face;
   int render_size = 0;
   int supersample = 1;
-  config.Resolve(game_size, &face, &render_size, &supersample);
-  const double boldness = config.Boldness(game_size);
-  const RasterBackend backend = config.Backend(game_size);
+  config.Resolve(profile, &face, &render_size, &supersample);
+  const double boldness = config.Boldness(profile);
+  const RasterBackend backend = config.Backend(profile);
   if (face.empty() || render_size <= 0) {
-    MemoPublish(game_size, nullptr);  // permanent config-resolution failure
+    MemoPublish(memo_index, nullptr);  // permanent config-resolution failure
     return nullptr;
   }
 
+  // One line per profile, even when another profile shares the same context:
+  // a player can read the observed resource-to-face table out of H4CN.log and
+  // copy the [fonts.b<base>-h<height>] keys (and raster knobs) from it.
+  char message[288];
+  sprintf_s(message,
+            "font profile %s (base %d height %d) -> '%s' cell %d px ss%d "
+            "bold%.2f backend=%s",
+            FontProfileKey(profile).c_str(), profile.base_line, profile.height,
+            face.c_str(), render_size, supersample, boldness,
+            BackendName(backend));
+  DiagLog(message);
+
   std::lock_guard<std::mutex> lock(g_mutex);
-  if (g_contexts == nullptr) return nullptr;  // InitFontCache() never ran
+  if (g_contexts == nullptr) {
+    MemoPublish(memo_index, nullptr);  // InitFontCache() never ran
+    return nullptr;
+  }
 
   const ContextKey key(face, render_size, supersample, boldness, backend);
   auto it = g_contexts->find(key);
   if (it == g_contexts->end()) {
-    // One line per created context: a player can read the observed
-    // size-to-face table straight out of H4CN.log and copy the [fonts.NN]
-    // keys (and per-size raster knobs) from it.
-    char message[256];
-    sprintf_s(message,
-              "game size %d -> '%s' cell %d px ss%d bold%.2f backend=%s",
-              game_size, face.c_str(), render_size, supersample, boldness,
-              BackendName(backend));
-    DiagLog(message);
     std::unique_ptr<FontContext> created(
         new FontContext(face, render_size, supersample, boldness, backend));
     if (!created->valid()) {
@@ -386,17 +444,16 @@ FontContext* GetFontContext(const game::Font& font) {
   // then null forever beats retrying font creation on every draw call.
   FontContext* ctx = it->second.get();
   FontContext* result = ctx->valid() ? ctx : nullptr;
-  MemoPublish(game_size, result);
+  MemoPublish(memo_index, result);
   return result;
 }
 
 bool KeepOriginalAscii(const game::Font& font) {
-  // Same lazy config load and the same game-size resolution as
+  // Same lazy config load and the same profile resolution as
   // GetFontContext, so the routing decision can never disagree with the
-  // substitute face/cell already chosen for this size.
+  // substitute face/cell already chosen for this font.
   EnsureConfigLoaded();
-  const int game_size = font.base_line > 0 ? font.base_line : kFallbackFontSize;
-  return GetConfig().AsciiOriginal(game_size);
+  return GetConfig().AsciiOriginal(IdentifyFont(font).profile);
 }
 
 void PatchFontMetrics(game::Font* font, int line_height) {
@@ -407,6 +464,15 @@ void PatchFontMetrics(game::Font* font, int line_height) {
 void InitFontCache() {
   std::lock_guard<std::mutex> lock(g_mutex);
   MemoReset();
+  {
+    // Records survive ShutdownFontCache so a re-init still knows the original
+    // heights that PatchFontMetrics replaced.
+    std::lock_guard<std::mutex> profile_lock(g_profile_mutex);
+    if (g_profiles == nullptr) {
+      g_profiles = new (std::nothrow)
+          std::unordered_map<const game::Font*, ProfileRecord>();
+    }
+  }
   if (g_contexts == nullptr) {
     g_contexts =
         new (std::nothrow) std::map<ContextKey, std::unique_ptr<FontContext>>();

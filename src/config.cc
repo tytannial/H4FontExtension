@@ -188,55 +188,77 @@ void WarnUnknown(const toml::table& tbl, const std::string& path,
   }
 }
 
+struct MappingLookup {
+  const FontMapping* mapping = nullptr;
+  bool legacy = false;
+};
+
+MappingLookup FindMapping(const Config& config, const FontProfile& profile) {
+  const auto profile_it = config.per_profile.find(FontProfileKey(profile));
+  if (profile_it != config.per_profile.end()) {
+    return {&profile_it->second, false};
+  }
+  const auto legacy_it = config.per_size.find(profile.base_line);
+  if (legacy_it != config.per_size.end()) {
+    return {&legacy_it->second, true};
+  }
+  return {};
+}
+
 }  // namespace
 
-void Config::Resolve(int game_size, std::string* face, int* render_size,
-                     int* supersample) const {
-  const auto it = per_size.find(game_size);
-  if (it != per_size.end() && !it->second.face.empty()) {
-    *face = it->second.face;
+void Config::Resolve(const FontProfile& profile, std::string* face,
+                     int* render_size, int* supersample) const {
+  const MappingLookup lookup = FindMapping(*this, profile);
+  const FontMapping* mapping = lookup.mapping;
+  if (mapping != nullptr && !mapping->face.empty()) {
+    *face = mapping->face;
   } else {
     *face = fallback_face;
   }
 
+  // A new profile key measures from the resource height. A legacy numeric
+  // mapping keeps measuring from its baseline, preserving old configuration
+  // values even when two resources share that baseline.
+  const int basis = lookup.legacy ? profile.base_line : profile.height;
   int size = 0;
-  if (it != per_size.end()) {
-    if (it->second.has_size) {
-      size = it->second.size;
-    } else if (it->second.has_bias) {
-      size = game_size + it->second.bias;
+  if (mapping != nullptr) {
+    if (mapping->has_size) {
+      size = mapping->size;
+    } else if (mapping->has_bias) {
+      size = basis + mapping->bias;
     }
   }
-  if (size == 0) size = game_size + default_bias;
+  if (size == 0) size = basis + default_bias;
   *render_size = size < 1 ? 1 : size;
 
-  // Per-size supersample wins; otherwise the [render] default. The value was
+  // Per-font supersample wins; otherwise the [render] default. The value was
   // range-checked at parse time, so it is only ever 1..kMaxSupersample here.
-  *supersample = (it != per_size.end() && it->second.has_supersample)
-                     ? it->second.supersample
+  *supersample = (mapping != nullptr && mapping->has_supersample)
+                     ? mapping->supersample
                      : render_supersample;
 }
 
-bool Config::AsciiOriginal(int game_size) const {
-  const auto it = per_size.find(game_size);
-  if (it != per_size.end() && it->second.has_ascii_original) {
-    return it->second.ascii_original;
+bool Config::AsciiOriginal(const FontProfile& profile) const {
+  const FontMapping* mapping = FindMapping(*this, profile).mapping;
+  if (mapping != nullptr && mapping->has_ascii_original) {
+    return mapping->ascii_original;
   }
   return render_ascii_original;
 }
 
-double Config::Boldness(int game_size) const {
-  const auto it = per_size.find(game_size);
-  if (it != per_size.end() && it->second.has_boldness) {
-    return it->second.boldness;
+double Config::Boldness(const FontProfile& profile) const {
+  const FontMapping* mapping = FindMapping(*this, profile).mapping;
+  if (mapping != nullptr && mapping->has_boldness) {
+    return mapping->boldness;
   }
   return render_boldness;
 }
 
-RasterBackend Config::Backend(int game_size) const {
-  const auto it = per_size.find(game_size);
-  if (it != per_size.end() && it->second.has_backend) {
-    return it->second.backend;
+RasterBackend Config::Backend(const FontProfile& profile) const {
+  const FontMapping* mapping = FindMapping(*this, profile).mapping;
+  if (mapping != nullptr && mapping->has_backend) {
+    return mapping->backend;
   }
   return render_backend;
 }
@@ -306,14 +328,22 @@ Config ParseConfig(const std::string& toml_text,
             "config: [fonts]: unknown key '" + std::string(name) + "'");
         continue;
       }
-      int size = 0;
-      if (!ToSizeKey(name, &size)) {
+      int legacy_size = 0;
+      FontProfile profile;
+      bool legacy = false;
+      std::string path;
+      if (ToSizeKey(name, &legacy_size)) {
+        legacy = true;
+        profile.base_line = legacy_size;
+        path = "[fonts." + std::to_string(legacy_size) + "]";
+      } else if (ParseFontProfileKey(name, &profile)) {
+        path = "[fonts." + std::string(name) + "]";
+      } else {
         Add(problems, "config: [fonts] key '" + std::string(name) +
-                          "' is not a game font size (expected e.g. "
-                          "[fonts.16])");
+                          "' is not a font profile (expected e.g. "
+                          "[fonts.b15-h20])");
         continue;
       }
-      const std::string path = "[fonts." + std::to_string(size) + "]";
       const toml::table* m = value.as_table();
       FontMapping mapping;
       const bool has_size_key = m->get("size") != nullptr;
@@ -330,7 +360,8 @@ Config ParseConfig(const std::string& toml_text,
         }
       }
       if (has_bias_key && bias_ok) {
-        if (size + mapping.bias >= 1) {
+        const int basis = legacy ? legacy_size : profile.height;
+        if (basis + mapping.bias >= 1) {
           mapping.has_bias = true;
         } else {
           Add(problems, "config: " + path +
@@ -361,7 +392,11 @@ Config ParseConfig(const std::string& toml_text,
                   {"face", "size", "bias", "supersample", "ascii_original",
                    "boldness", "backend"},
                   problems);
-      cfg.per_size[size] = mapping;
+      if (legacy) {
+        cfg.per_size[legacy_size] = mapping;
+      } else {
+        cfg.per_profile[std::string(name)] = mapping;
+      }
     }
   } else if (root.get("fonts") != nullptr) {
     Add(problems, "config: [fonts] must be a table");

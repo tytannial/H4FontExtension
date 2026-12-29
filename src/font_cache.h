@@ -1,4 +1,4 @@
-// GBK glyph rasterisation and measurement, plus the game<->rasteriser font size
+// GBK glyph rasterisation and measurement, plus the game<->rasteriser profile
 // mapping. Measurement and pixel production are split across a Rasterizer seam
 // (render_backend.h): FontContext owns the caches and the engine-independent
 // post-processing, a backend turns a code into a coverage grid.
@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "font_profile.h"
 #include "game_types.h"
 #include "render_backend.h"
 #include "wrap.h"
@@ -48,7 +49,7 @@ struct Glyph {
 class FontContext : public Advancer {
  public:
   // `face_utf8` is the configured font family name; converted to UTF-16 for the
-  // rasteriser. `supersample` is the (already-resolved, per game size) Nx
+  // rasteriser. `supersample` is the (already-resolved, per profile) Nx
   // factor this context rasterises at; 1 is the raw v3.1.0 path. `boldness` is
   // the resolved stroke-thickening amount (0 = off). `backend` picks the
   // rasterisation engine (render_backend.h). Check valid() before use: an
@@ -65,7 +66,7 @@ class FontContext : public Advancer {
   // The configured family, UTF-8, for diagnostics.
   const std::string& face() const { return face_utf8_; }
 
-  // Nominal 1x cell height the rasteriser was built for (game size + bias).
+  // Nominal 1x cell height the rasteriser was built for (height + bias).
   int render_size() const { return render_size_; }
 
   // Real cell height reported by the rasteriser. This is what PatchFontMetrics
@@ -108,9 +109,9 @@ class FontContext : public Advancer {
   void Rasterize(Glyph* glyph, uint32_t code);
 
   // Per-context recursive lock guarding glyphs_ and the shared rasteriser.
-  // Per-context (not one global lock) so the dozens of live sizes never contend
-  // with each other; recursive so a hook that batch-locks can still call
-  // Advance/GetGlyph, which keep their own guards.
+  // Per-context (not one global lock) so the dozens of live profiles never
+  // contend with each other; recursive so a hook that batch-locks can still
+  // call Advance/GetGlyph, which keep their own guards.
   std::recursive_mutex mutex_;
 
   std::string face_utf8_;
@@ -129,7 +130,7 @@ class FontContext : public Advancer {
   double boldness_ = 0.0;
 
   // The rasterisation engine behind this context (GDI or DirectWrite, chosen
-  // per game size). It owns every OS font/handle resource; FontContext keeps
+  // per profile). It owns every OS font/handle resource; FontContext keeps
   // only the rasteriser-independent caches and post-processing. Non-null even
   // when the engine failed to initialise (ok() == false) unless allocation
   // itself failed.
@@ -141,14 +142,12 @@ class FontContext : public Advancer {
 // The context that replaces `font`, creating it on demand.
 //
 // Ensures the configuration is loaded (first call happens on a game thread,
-// never in DllMain), then resolves t_font::size (+0x04) through H4CN.toml:
-// the nominal pixel size is the identity of a game bitmap font
-// (get_font@0x875BC0 binary-searches g_fonts by it) and picks the face and
-// cell height - by default the size plus the configured bias, because the
-// substitute GDI face needs a slightly taller cell to fill the same space.
-// t_font::line_height (+0x0C) is *not* an input: it is overwritten by
-// PatchFontMetrics on the first hook call and would feed the bias back into
-// itself.
+// never in DllMain), then resolves the font profile through H4CN.toml. The
+// profile is (baseline, original resource height): +0x04 is only the baseline,
+// shared by several fonts, while +0x0C is the real cell height and is recorded
+// before PatchFontMetrics overwrites it. The configured cell is height plus
+// bias by default, because the substitute font often needs a slightly taller
+// cell to fill the same space.
 //
 // Returns null when the context could not be created; callers must then skip
 // drawing or report a zero width rather than fall back to the stock
@@ -157,9 +156,9 @@ FontContext* GetFontContext(const game::Font& font);
 
 // Whether `font`'s printable ASCII should be drawn from the original .fon
 // bitmap rather than the GDI substitute, per H4CN.toml ([render].ascii_original
-// with a [fonts.<size>] override). Resolves the game size the same way
-// GetFontContext does, so the two always agree on which size is meant. The
-// per-code range check happens later in GlyphRouter; this is only the size's
+// with a [fonts.<profile>] override). Resolves the font profile the same way
+// GetFontContext does, so the two always agree on which font is meant. The
+// per-code range check happens later in GlyphRouter; this is only the font's
 // on/off decision.
 bool KeepOriginalAscii(const game::Font& font);
 

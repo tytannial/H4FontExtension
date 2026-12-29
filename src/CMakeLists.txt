@@ -16,6 +16,8 @@ add_library(H4CN SHARED
     diagnostics.h
     font_cache.cc
     font_cache.h
+    font_profile.cc
+    font_profile.h
     game_addrs.h
     game_types.h
     hooks.cc
@@ -117,6 +119,7 @@ if(H4CN_BUILD_TESTS)
         tests/config_test.cc
         config.cc
         diagnostics.cc
+        font_profile.cc
     )
     target_include_directories(config_tests PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/../deps

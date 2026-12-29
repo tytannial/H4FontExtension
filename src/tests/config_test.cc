@@ -18,11 +18,26 @@ int CountProblems(const std::vector<std::string>& problems,
   return count;
 }
 
+h4cn::FontProfile Profile(int base_line, int height) {
+  h4cn::FontProfile profile;
+  profile.base_line = base_line;
+  profile.height = height;
+  return profile;
+}
+
+void ResolveProfile(const h4cn::Config& cfg, int base_line, int height,
+                    std::string* face, int* render,
+                    int* supersample = nullptr) {
+  int ss = 0;
+  cfg.Resolve(Profile(base_line, height), face, render, &ss);
+  if (supersample != nullptr) *supersample = ss;
+}
+
+// Legacy numeric tests use a profile whose height equals its baseline; the
+// legacy mapping itself measures from the baseline regardless of the height.
 void Resolve(const h4cn::Config& cfg, int game_size, std::string* face,
              int* render, int* supersample = nullptr) {
-  int ss = 0;
-  cfg.Resolve(game_size, face, render, &ss);
-  if (supersample != nullptr) *supersample = ss;
+  ResolveProfile(cfg, game_size, game_size, face, render, supersample);
 }
 
 void TestEmptyTextKeepsDefaults() {
@@ -136,9 +151,8 @@ void TestTypeAndRangeProblems() {
   CHECK(CountProblems(problems, "size out of range") == 1);
   CHECK(CountProblems(problems, "smaller than 1 px") == 1);
   CHECK(CountProblems(problems, "unknown key 'oops'") == 1);
-  CHECK(CountProblems(problems, "[fonts] key '0' is not a game font size") ==
-        1);
-  CHECK(CountProblems(problems, "'16x' is not a game font size") == 1);
+  CHECK(CountProblems(problems, "[fonts] key '0' is not a font profile") == 1);
+  CHECK(CountProblems(problems, "'16x' is not a font profile") == 1);
   CHECK(CountProblems(problems, "unknown key 'top_level_junk'") == 1);
   CHECK(cfg.log_file);  // bad value -> default kept
   CHECK(cfg.fallback_face == "LiSu");
@@ -175,6 +189,59 @@ void TestUtf8FaceNameRoundTrips() {
   Resolve(cfg, 34, &face, &render);
   CHECK(face == "\xe5\xbe\xae\xe8\xbd\xaf\xe9\x9b\x85\xe9\xbb\x91");
   CHECK(render == 38);
+}
+
+void TestFontProfileKey() {
+  h4cn::FontProfile profile;
+  profile.base_line = 12;
+  profile.height = 18;
+  profile.first_char = 0x1F;
+  profile.glyph_count = 225;
+  CHECK(h4cn::FontProfileKey(profile) == "b12-h18");
+
+  h4cn::FontProfile parsed;
+  CHECK(h4cn::ParseFontProfileKey("b12-h18", &parsed));
+  CHECK(parsed.base_line == 12 && parsed.height == 18);
+  CHECK(parsed.first_char == 0 && parsed.glyph_count == 0);
+  CHECK(h4cn::ParseFontProfileKey("b0-h16", &parsed));
+  CHECK(parsed.base_line == 0 && parsed.height == 16);
+
+  CHECK(!h4cn::ParseFontProfileKey("b12-h0", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h256", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h18x", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("12-h18", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b012-h18", &parsed));
+  CHECK(!h4cn::ParseFontProfileKey("b12-h018", &parsed));
+}
+
+void TestProfileMapping() {
+  // Two resources sharing baseline 12 must resolve independently. A profile
+  // mapping completely replaces the legacy [fonts.12] entry.
+  const h4cn::Config cfg = h4cn::ParseConfig(
+      "[fonts]\ndefault_bias = 4\n"
+      "[fonts.12]\nface = \"Legacy\"\nbias = 9\n"
+      "[fonts.b12-h16]\nface = \"Prose\"\nsize = 22\nsupersample = 1\n"
+      "[fonts.b12-h18]\nface = \"Script\"\nbias = 2\n",
+      nullptr);
+
+  std::string face;
+  int render = 0;
+  int ss = 0;
+  ResolveProfile(cfg, 12, 16, &face, &render, &ss);
+  CHECK(face == "Prose" && render == 22 && ss == 1);
+
+  ResolveProfile(cfg, 12, 18, &face, &render, &ss);
+  CHECK(face == "Script" && render == 20 && ss == 2);  // height 18 + bias 2
+
+  // No profile entry for this resource: the legacy baseline mapping applies
+  // and keeps its old baseline-relative bias.
+  ResolveProfile(cfg, 12, 20, &face, &render, &ss);
+  CHECK(face == "Legacy" && render == 21 && ss == 2);  // baseline 12 + bias 9
+
+  // No mapping at all: the default bias is relative to the resource height.
+  ResolveProfile(cfg, 15, 20, &face, &render, &ss);
+  CHECK(face == "LiSu" && render == 24 && ss == 2);  // height 20 + default 4
 }
 
 void TestOversizedAndNegativeBounds() {
@@ -266,7 +333,7 @@ void TestAsciiOriginal() {
   // [fonts.<size>] entry.
   const h4cn::Config on = h4cn::ParseConfig("", nullptr);
   CHECK(on.render_ascii_original);
-  CHECK(on.AsciiOriginal(16));
+  CHECK(on.AsciiOriginal(Profile(16, 16)));
 
   // A global false turns it off for every size.
   std::vector<std::string> p0;
@@ -274,20 +341,21 @@ void TestAsciiOriginal() {
       h4cn::ParseConfig("[render]\nascii_original = false\n", &p0);
   CHECK(p0.empty());
   CHECK(!off.render_ascii_original);
-  CHECK(!off.AsciiOriginal(8));
+  CHECK(!off.AsciiOriginal(Profile(8, 8)));
 
   // Per-size override wins over the global, both directions.
   const h4cn::Config mixed = h4cn::ParseConfig(
       "[render]\nascii_original = false\n"
       "[fonts.28]\nascii_original = true\n",
       nullptr);
-  CHECK(mixed.AsciiOriginal(28));   // size opted back in
-  CHECK(!mixed.AsciiOriginal(16));  // other sizes keep the global false
+  CHECK(mixed.AsciiOriginal(Profile(28, 28)));  // size opted back in
+  CHECK(!mixed.AsciiOriginal(
+      Profile(16, 16)));  // other sizes keep the global false
 
   const h4cn::Config mixed2 = h4cn::ParseConfig(
       "[fonts.8]\nascii_original = false\n", nullptr);  // global stays true
-  CHECK(!mixed2.AsciiOriginal(8));
-  CHECK(mixed2.AsciiOriginal(10));
+  CHECK(!mixed2.AsciiOriginal(Profile(8, 8)));
+  CHECK(mixed2.AsciiOriginal(Profile(10, 10)));
 
   // Wrong type: rejected with a problem line, global default kept.
   std::vector<std::string> bad;
@@ -301,33 +369,33 @@ void TestBoldness() {
   // Off by default; Boldness() reports it for sizes with no override.
   const h4cn::Config def = h4cn::ParseConfig("", nullptr);
   CHECK(def.render_boldness == 0.0);
-  CHECK(def.Boldness(16) == 0.0);
+  CHECK(def.Boldness(Profile(16, 16)) == 0.0);
 
   // Global values parse, including the integer spelling of a float.
   std::vector<std::string> p0;
   const h4cn::Config glob =
       h4cn::ParseConfig("[render]\nboldness = 0.75\n", &p0);
   CHECK(p0.empty());
-  CHECK(glob.Boldness(16) == 0.75);
-  CHECK(h4cn::ParseConfig("[render]\nboldness = 1\n", nullptr).Boldness(16) ==
-        1.0);
+  CHECK(glob.Boldness(Profile(16, 16)) == 0.75);
+  CHECK(h4cn::ParseConfig("[render]\nboldness = 1\n", nullptr)
+            .Boldness(Profile(16, 16)) == 1.0);
 
   // Per-size override wins; other sizes keep the global.
   const h4cn::Config mixed = h4cn::ParseConfig(
       "[render]\nboldness = 0.4\n[fonts.8]\nboldness = 1.2\n", nullptr);
-  CHECK(mixed.Boldness(8) == 1.2);
-  CHECK(mixed.Boldness(16) == 0.4);
+  CHECK(mixed.Boldness(Profile(8, 8)) == 1.2);
+  CHECK(mixed.Boldness(Profile(16, 16)) == 0.4);
 
   // Out of range and non-numbers are rejected, defaults kept.
   std::vector<std::string> bad;
   const h4cn::Config r1 = h4cn::ParseConfig("[render]\nboldness = 9\n", &bad);
   CHECK(CountProblems(bad, "'boldness' out of range") == 1);
-  CHECK(r1.Boldness(16) == 0.0);
+  CHECK(r1.Boldness(Profile(16, 16)) == 0.0);
   std::vector<std::string> bad2;
   const h4cn::Config r2 =
       h4cn::ParseConfig("[render]\nboldness = \"bold\"\n", &bad2);
   CHECK(CountProblems(bad2, "'boldness' must be a number") == 1);
-  CHECK(r2.Boldness(16) == 0.0);
+  CHECK(r2.Boldness(Profile(16, 16)) == 0.0);
 
   // The per-size key must not trip the unknown-key path.
   std::vector<std::string> ok;
@@ -340,32 +408,31 @@ void TestBackend() {
   // DirectWrite is the default; GDI stays one config line away.
   const h4cn::Config def = h4cn::ParseConfig("", nullptr);
   CHECK(def.render_backend == RasterBackend::kDirectWrite);
-  CHECK(def.Backend(16) == RasterBackend::kDirectWrite);
+  CHECK(def.Backend(Profile(16, 16)) == RasterBackend::kDirectWrite);
 
   // Both names parse, case-insensitively, plus the "dwrite" shorthand.
   CHECK(h4cn::ParseConfig("[render]\nbackend = \"directwrite\"\n", nullptr)
-            .Backend(16) == RasterBackend::kDirectWrite);
+            .Backend(Profile(16, 16)) == RasterBackend::kDirectWrite);
   CHECK(h4cn::ParseConfig("[render]\nbackend = \"DirectWrite\"\n", nullptr)
-            .Backend(16) == RasterBackend::kDirectWrite);
+            .Backend(Profile(16, 16)) == RasterBackend::kDirectWrite);
   CHECK(h4cn::ParseConfig("[render]\nbackend = \"dwrite\"\n", nullptr)
-            .Backend(16) == RasterBackend::kDirectWrite);
-  CHECK(
-      h4cn::ParseConfig("[render]\nbackend = \"gdi\"\n", nullptr).Backend(16) ==
-      RasterBackend::kGdi);
+            .Backend(Profile(16, 16)) == RasterBackend::kDirectWrite);
+  CHECK(h4cn::ParseConfig("[render]\nbackend = \"gdi\"\n", nullptr)
+            .Backend(Profile(16, 16)) == RasterBackend::kGdi);
 
   // Per-size override wins; other sizes keep the global.
   const h4cn::Config mixed = h4cn::ParseConfig(
       "[render]\nbackend = \"directwrite\"\n[fonts.8]\nbackend = \"gdi\"\n",
       nullptr);
-  CHECK(mixed.Backend(8) == RasterBackend::kGdi);
-  CHECK(mixed.Backend(16) == RasterBackend::kDirectWrite);
+  CHECK(mixed.Backend(Profile(8, 8)) == RasterBackend::kGdi);
+  CHECK(mixed.Backend(Profile(16, 16)) == RasterBackend::kDirectWrite);
 
   // An unknown word or a non-string is rejected; the default is kept.
   std::vector<std::string> bad;
   const h4cn::Config r1 =
       h4cn::ParseConfig("[render]\nbackend = \"opengl\"\n", &bad);
   CHECK(CountProblems(bad, "\"gdi\" or \"directwrite\"") == 1);
-  CHECK(r1.Backend(16) == RasterBackend::kDirectWrite);
+  CHECK(r1.Backend(Profile(16, 16)) == RasterBackend::kDirectWrite);
   std::vector<std::string> bad2;
   h4cn::ParseConfig("[render]\nbackend = 2\n", &bad2);
   CHECK(CountProblems(bad2, "'backend' must be \"gdi\" or \"directwrite\"") ==
@@ -393,6 +460,8 @@ int main() {
     TestBoldness();
     TestBackend();
     TestUtf8FaceNameRoundTrips();
+    TestFontProfileKey();
+    TestProfileMapping();
     TestOversizedAndNegativeBounds();
     TestUnparseableBiasKeepsMappingUsable();
   } catch (...) {
