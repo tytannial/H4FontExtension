@@ -108,9 +108,10 @@ struct Config {
   // [render] glyph rasteriser. kGdi is the v3.1.0 TextOut-into-a-DIB path;
   // kDirectWrite rasterises through the DirectWrite glyph-run analysis
   // (grayscale coverage). A [fonts.<profile>].backend overrides this per game
-  // font resource. The default is kDirectWrite; if a DirectWrite context
-  // cannot be created (an ancient OS without IDWriteBitmapRenderTarget1) or
-  // its pixels need a look, set backend = "gdi" to fall back to v3.1.0 exactly.
+  // font resource. The default is kDirectWrite; if DirectWrite setup fails
+  // (for example an ancient OS without IDWriteBitmapRenderTarget1), the
+  // rasteriser automatically falls back to GDI for that context. Set
+  // backend = "gdi" to choose the v3.1.0 path on purpose.
   RasterBackend render_backend = RasterBackend::kDirectWrite;
 
   // [fonts] defaults

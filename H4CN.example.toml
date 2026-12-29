@@ -23,8 +23,8 @@ perf_log = false
 [render]
 # 字形光栅化后端:"directwrite"(默认,DirectWrite 灰度字形渲染)或 "gdi"(v3.1.0 的
 # TextOut+DIB 原样路径)。DirectWrite 边缘与小字更干净。若在很老的系统(早于 Win7 SP1,
-# 缺 IDWriteBitmapRenderTarget1)上 DirectWrite 上下文建不起来,或想逐字体 A/B 对比观感,
-# 把这里(或某字体 [fonts.<profile>].backend)设为 "gdi" 即回到 v3.1.0 的绘制与测宽。
+# 缺 IDWriteBitmapRenderTarget1)上 DirectWrite 上下文建不起来,插件会自动退回 GDI;
+# 想逐字体 A/B 对比观感时,把这里(或某字体 [fonts.<profile>].backend)设为 "gdi"。
 # 注意:两者 advance 度量略有差异(DirectWrite 用设计度量),换行/居中位置可能差 1px;
 # 改完重启游戏生效。
 backend = "directwrite"

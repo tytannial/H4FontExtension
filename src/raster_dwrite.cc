@@ -338,7 +338,27 @@ std::unique_ptr<Rasterizer> CreateRasterizer(RasterBackend backend,
                                              const std::wstring& family,
                                              int render_size, int supersample) {
   if (backend == RasterBackend::kDirectWrite) {
-    return CreateDWriteRasterizer(family, render_size, supersample);
+    std::unique_ptr<Rasterizer> dwrite =
+        CreateDWriteRasterizer(family, render_size, supersample);
+    if (dwrite != nullptr && dwrite->ok()) return dwrite;
+
+    // A missing factory revision or an unavailable face must not leave the
+    // font undrawn. The GDI path is the v3.1.0 rasteriser and reports its own
+    // silent face substitution.
+    std::unique_ptr<Rasterizer> gdi =
+        CreateGdiRasterizer(family, render_size, supersample);
+    if (gdi != nullptr && gdi->ok()) {
+      const std::string family_utf8 = WideToUtf8(family.c_str());
+      char message[320];
+      sprintf_s(message,
+                "rasteriser directwrite unavailable for '%s'; falling back to "
+                "gdi",
+                family_utf8.c_str());
+      DiagLog(message);
+      return gdi;
+    }
+    if (dwrite != nullptr) return dwrite;
+    return gdi;
   }
   return CreateGdiRasterizer(family, render_size, supersample);
 }
